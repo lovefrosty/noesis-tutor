@@ -345,6 +345,11 @@ const Pilot = (() => {
     if(!enabled||!source||decided)return true;
     deferred=fn;card('consent');return false;
   }
+  function reviewInk(){
+    halt();
+    deferred=()=>{if(scope())$('agent').click()};
+    card('consent');
+  }
   async function allow(value){
     halt();granted=false;retry=null;$('retry').hidden=true;
     await native('grant',{enabled:value,viewport:value&&$('shareInk').checked});
@@ -438,7 +443,7 @@ const Pilot = (() => {
     });
   }
   return {setup,card,dismiss,sources,authorize,controls,halt,reset,available,scope,allowed,locked,lesson,voiceIntent,voiceFinal,earlierStep,changed,staleInk,begin,finish,talk,
-    makeSheet,sheetActions,openSheet,showModel,offerFigure,figureCommand,figureChanged,figureCurrent:token=>token!==invalidFigure,later,startTurn,setRetry,requested,began,ended,settled,
+    reviewInk,makeSheet,sheetActions,openSheet,showModel,offerFigure,figureCommand,figureChanged,figureCurrent:token=>token!==invalidFigure,later,startTurn,setRetry,requested,began,ended,settled,
     get stamp(){return generation+'/'+contextStamp;},get following(){return following;},get muted(){return muted;},
     get enabled(){return enabled;},get paused(){return paused;}};
 })();

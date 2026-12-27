@@ -34,6 +34,7 @@ struct NoesisHome: View {
     @State private var exported: URL?
     @State private var exporting = false
     @State private var connecting = false
+    @State private var accountName: String?
     @State private var showingHistory = false
     @State private var historyToDelete: LocalBook?
     private let preview: Bool
@@ -119,6 +120,10 @@ struct NoesisHome: View {
                             .padding(.horizontal,14).frame(minHeight:52)
                             .background(StudyAppearance.librarySurface,in:RoundedRectangle(cornerRadius:12))
                     }.buttonStyle(.plain)
+                    libraryRow(accountName == nil ? "Connect your AI account" : "Tutor · " + (accountName ?? ""), symbol: "sparkles",
+                               detail: accountName == nil ? "Optional · Keep working offline or enable live ink checks" : "Manage your connection and sharing") {
+                        connecting = true
+                    }
                     featuredNotebook
                     if let review = overview.nextReview {
                         libraryRow("Retry a problem", symbol: "arrow.counterclockwise", detail: review.prompt) {
@@ -215,7 +220,7 @@ struct NoesisHome: View {
                 if (error as NSError).code != NSUserCancelledError { notice = error.localizedDescription }
             }
         }
-        .sheet(isPresented: $connecting) { TutorConnectionView() }
+        .sheet(isPresented: $connecting, onDismiss: { accountName = (try? TutorConnection.load())?.name }) { TutorConnectionView() }
         .sheet(isPresented: $exporting, onDismiss: {
             if let exported { try? FileManager.default.removeItem(at: exported.deletingLastPathComponent()) }
             exported = nil
@@ -240,6 +245,7 @@ struct NoesisHome: View {
 
     private func refresh() {
         guard !preview else { return }
+        accountName = (try? TutorConnection.load())?.name
         do {
             books = try LocalLibrary.books()
             overview = try LocalLibrary.overview(books: books, root: LocalLibrary.root(), preferredID: UserDefaults.standard.string(forKey: lastBookKey) ?? "")

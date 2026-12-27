@@ -841,7 +841,7 @@ import UniformTypeIdentifiers
             let state:Any=FileManager.default.fileExists(atPath:stateFile.path) ? try JSONSerialization.jsonObject(with:Data(contentsOf:stateFile)):NSNull()
             let message=send != nil && source==nil ? "This library build has no confirmed tutor page number for this page. For the live tutor, open page 1 of a synced notebook." : "For live replies, open Library actions in the library and choose Tutor connection."
             loaded=true;consent=false;shareViewport=false
-            return ["pilot":true,"catalog":Self.catalog,"evaluation":evaluation as Any? ?? NSNull(),"initialReviewProblemID":initialReviewProblemID as Any? ?? NSNull(),"tools":tutorTools,"speech":voice.settings,"sourceMessage":message,"state":state,"key":packet.key,"sample":showingExampleReference ? "projection" as Any : false as Any,"source":source as Any? ?? NSNull()]
+            return ["pilot":true,"direct":localTutor?.direct == true,"catalog":Self.catalog,"evaluation":evaluation as Any? ?? NSNull(),"initialReviewProblemID":initialReviewProblemID as Any? ?? NSNull(),"tools":tutorTools,"speech":voice.settings,"sourceMessage":message,"state":state,"key":packet.key,"sample":showingExampleReference ? "projection" as Any : false as Any,"source":source as Any? ?? NSNull()]
         case "save":
             guard let text=a["snapshot"] as? String else{throw NotebookError.invalidPage}
             try await withCheckedThrowingContinuation { (c:CheckedContinuation<Void,Error>) in disk.async{
@@ -908,12 +908,26 @@ import UniformTypeIdentifiers
             func validObservation()->Bool {
                 !observing || (open && shareViewport && observingEnabled && online && sessionOpen && UIApplication.shared.applicationState == .active && presentedViewController==nil && selectedRegion != nil && Self.rect(context["rect"])==selectedRegion && t["revision"] as? Int==board.inkRevision)
             }
-            guard validObservation() else{throw CancellationError()}
+            guard validObservation(), evaluation == nil, observing == (body["action"] as? String == "observe") else{throw CancellationError()}
             let id=UUID();validRequest=id;observationInFlight=observing
             defer{if validRequest==id{observationInFlight=false}}
             let result:[String:Any]
             if let localTutor {
-                let task=Task { @MainActor in TutorReply(try await localTutor.stream(body){[weak self] text,confirmed,policy in
+                let task=Task { @MainActor in
+                    if localTutor.direct == true {
+                        guard let plan = a["plan"] as? [String:Any], let policy = plan["receipt"] as? [String:Any],
+                              let hash = context["contentHash"] as? String, self.validRequest == id,
+                              let document = source["id"] as? String, let page = source["page"] as? Int,
+                              self.consent, self.foreground, self.sessionOpen, self.evaluation == nil,
+                              validObservation() else {throw CancellationError()}
+                        let req = try DirectTutor.request(body, plan:plan, key:localTutor.token, shareInk:self.shareViewport)
+                        try Task.checkCancellation()
+                        let response = try await DirectTutor.send(req, exchanging:false)
+                        let binding:[String:Any] = ["documentId":document, "page":page, "contentHash":hash]
+                        return TutorReply(["source":binding,"policy":policy,"model":DirectTutor.model,
+                                           "result":try DirectTutor.answer(response)])
+                    }
+                    return TutorReply(try await localTutor.stream(body){[weak self] text,confirmed,policy in
                     guard let self,self.validRequest==id,!observing else{return}
                     self.event("partial",["problem":self.activeProblem,"text":text,"confirmed":confirmed,"policy":policy as Any? ?? NSNull(),"turn":a["turn"] as? String ?? ""])
                 }) }

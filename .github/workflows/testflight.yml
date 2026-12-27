@@ -1,0 +1,33 @@
+name: Upload to TestFlight
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Unique positive build number
+        type: string
+        required: true
+        default: '2'
+permissions:
+  contents: read
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main' && github.repository == 'lovefrosty/noesis-tutor'
+    environment: testflight
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Sign and upload the iPad release
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          BUILD_NUMBER: ${{ inputs.build }}
+          TESTFLIGHT_URL: ${{ vars.TESTFLIGHT_URL }}
+        run: bash scripts/testflight.sh

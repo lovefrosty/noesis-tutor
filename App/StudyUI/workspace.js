@@ -2,6 +2,7 @@
 const S=NoesisStudy, P=NoesisTutorPolicy, $=id=>document.getElementById(id);
 const native=(action,params={})=>window.webkit.messageHandlers.study.postMessage({action,...params});
 const observation=new S.Observation();
+let directAccount=false;
 let syncing=false,nextSync=0;
 let sourceMessage='Open a synced page through the private library for a live tutor reply.';
 let state, source, request=null, selecting=false, hintText='', metrics={}, active=true, dictation=null, lastSave=Promise.resolve();
@@ -157,7 +158,7 @@ async function provider(action,t,crop,text,summary){
   const body=S.payload(state,t,action,source,crop,text,summary);
   const plan=P.planTurn(body);
   const inputs=action==='observe'?{}:{evidenceEvents:S.evidenceTrail(p()).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,summary?.turnID?2:3).map(e=>e.id),...(body.study.reference?{reference:body.study.reference}:{})};
-  const data=await native('request',{body,tag:t,turn:request,observation:action==='observe'});
+  const data=await native('request',{body,tag:t,turn:request,observation:action==='observe',...(directAccount?{plan:{system:plan.system,structured:plan.structured,receipt:plan.receipt}}:{})});
   if(data.accessEnded)throw Object.assign(Error(data.accessEnded),{accessEnded:true});
   if(data.source?.documentId!==source.id||data.source?.page!==source.page||data.source?.contentHash!==crop.hash)
     throw Error('The tutor returned a different source. Your draft is kept.');
@@ -165,7 +166,7 @@ async function provider(action,t,crop,text,summary){
   if(data.policy&&!samePolicy(data.policy,plan.receipt))throw Error('The tutor returned a different help level or turn.');
   const result=P.validateReply(plan,data.result);
   return {...result,model:data.model,evidence:{...S.evidence(source,t,crop.revision==null?null:crop,action,
-    plan.receipt,data.policy?'validated relay':'validated on device',data.model,'assistance'),...inputs}};
+    plan.receipt,data.policy&&!directAccount?'validated relay':'validated on device',data.model,'assistance'),...inputs}};
 }
 function samePolicy(received,expected){
   return ['version','skill','session','problem','revision','turnID','attemptID'].every(k=>received?.[k]===expected[k]);
@@ -217,6 +218,9 @@ async function dispatch(action, suggestion=null){
   if(!valid()||request)return;
   if(suggestion && (hintText!==suggestion||metrics.revision!==suggestion.revision)){
     hintText='';render();status('Your work changed. Ask about the current step.');return;
+  }
+  if(directAccount&&Pilot.available()&&!Pilot.scope()&&problem.attachment){
+    status('Remove the circled attachment or allow ink in Sharing settings.');return;
   }
   const attachment=problem.attachment,reference=problem.reference;
   let turnCrop=attachment,visible=null;
@@ -422,14 +426,21 @@ $('agentStop').onclick=()=>{stopAgent();render();status('Proactive tutor off.');
 $('agent').onclick=()=>{
   Pilot.card('agentCard');
   const live=Pilot.scope()&&Pilot.available();
+  $('agentConsent').hidden=!directAccount||live;
   $('inkAgent').hidden=!live||!p().attachment;
   $('agentCircle').hidden=!live||!!p().attachment;
   $('inkInfo').textContent=live?(p().attachment?
-    'Live checks send the current problem and changed ink in the circled area to your relay and AI provider up to once every two minutes. Provider charges may apply. Keep chat open.':
+    'Live checks send the problem and changed ink in the circled area to '+(directAccount?'OpenRouter and its model provider':'your relay and AI provider')+' up to once every two minutes. Charges may apply. Keep chat open.':
     'To enable live checks, circle your work first. Then return here to start.') :
-    'For handwriting analysis, connect your own tutor in Library actions and enable ink sharing in Private tutor.';
+    directAccount?'Live checks need permission to share ink. Enable sharing and allow this session to circle a step.':source?'Choose + → '+(Pilot.available()?'Sharing settings':'Private tutor')+', enable ink sharing and allow this session.':'For handwriting analysis, choose Connect your AI account on the Notebooks screen.';
 };
-$('agentCircle').onclick=()=>{Pilot.dismiss();$('attach').click();};
+$('agentConsent').onclick=()=>{Pilot.reviewInk();};
+$('agentCircle').onclick=async()=>{
+  Pilot.dismiss();
+  const target=p();
+  await $('attach').onclick();
+  if(directAccount&&p()===target&&target.attachment&&Pilot.allowed()&&Pilot.scope())$('agent').click();
+};
 $('localAgent').onclick=async()=>{
   const target=p();
   const current=await native('metrics');
@@ -652,6 +663,11 @@ $('observe').onclick=()=>{if(Pilot.enabled)return;state.paused=!state.paused;obs
     $('speakReplies').checked=config.speech.enabled;
     $('speechVoice').replaceChildren(...config.speech.choices.map(c=>new Option(c.label,c.id)));
     $('speechVoice').value=config.speech.choice;
+  }
+  directAccount=config.direct===true;
+  if(directAccount){
+    $('sharingNote').textContent='OpenRouter and its model provider receive questions, recent turns, study notes and shared attachments. Each request can use credits. Choose Stay local for offline lessons.';
+    $('shareInk').checked=false;
   }
   source=config.source;
   sourceMessage=config.sourceMessage||sourceMessage;

@@ -115,6 +115,6 @@ summary::-webkit-details-marker {display:none}
 #agentStrip button {font-weight:600}
 #showCue::before {content:"✦ ";color:#c08610}
 #agentLabel:empty {display:none}
-#localAgent,#inkAgent,#agentCircle {background:#c9dcff;color:#112345;font-weight:600;width:100%;text-align:center}
+#localAgent,#agentConsent,#inkAgent,#agentCircle {background:#c9dcff;color:#112345;font-weight:600;width:100%;text-align:center}
 #inkInfo {color:var(--secondary)}
 #agent {font-weight:600}

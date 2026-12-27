@@ -10,9 +10,13 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Check upload script without credentials
+        run: |
+          bash -n scripts/testflight.sh
+          if bash scripts/testflight.sh; then exit 1; fi
       - name: Compile the release for a physical iPad without signing
         run: |
           xcodebuild -version

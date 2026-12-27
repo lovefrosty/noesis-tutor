@@ -96,6 +96,7 @@ private struct WorkspaceCheckHost:UIViewControllerRepresentable {
         func all(_ view:UIView)->[UIView]{[view]+view.subviews.flatMap(all)}
         func require(_ ok:Bool,_ message:String)throws{if !ok{throw StudyError.message(message)}}
         try await Task.sleep(nanoseconds:1_000_000_000)
+        try DirectAccountCheck.run()
         let views=all(host.view)
         let pdf=views.compactMap{$0 as? PDFView}.first!,tabs=views.compactMap{$0 as? UISegmentedControl}.first!
         let web=views.compactMap{$0 as? WKWebView}.first{$0.accessibilityIdentifier=="study-tutor"}!,canvas=all(board.view).compactMap{$0 as? PKCanvasView}.first!

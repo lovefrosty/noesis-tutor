@@ -957,7 +957,8 @@ function App({ profile, warning }) {
                 Write beside your lecture with Apple Pencil. The app runs in Swift Playground on iPadOS 18
                 or later.
               </p>
-              <a className="primary" download href="https://github.com/lovefrosty/noesis-tutor/releases/download/v0.2.0/Noesis-iPad-0.2.0.zip">
+              {testFlight && <a className="primary" href={testFlight}>Join the iPad beta on TestFlight</a>}
+              <a className={testFlight ? "secondary" : "primary"} download href="https://github.com/lovefrosty/noesis-tutor/releases/download/v0.2.0/Noesis-iPad-0.2.0.zip">
                 <Download /> Download iPad project
               </a>
               <p>
@@ -997,7 +998,7 @@ function App({ profile, warning }) {
                   </small>
                 </>
               ) : (
-                <small>Each device has its own library. Try + → Proactive tutor in the iPad chat for local prompts. Live ink analysis requires your own tutor relay.</small>
+                <small>In Notebooks, choose Connect your AI account to use OpenRouter without a server. In Tutor, open + → Proactive tutor for offline prompts or optional live ink checks. Live checks use account credits. Each device keeps its own library.</small>
               )}
             </div>
           ) : modal === 'attach' ? (
@@ -1150,6 +1151,8 @@ function App({ profile, warning }) {
     </div>
   )
 }
+const beta = import.meta.env.VITE_TESTFLIGHT_URL || ''
+const testFlight = /^https:\/\/testflight\.apple\.com\/join\/[A-Za-z0-9]+$/.test(beta) ? beta : null
 const root = createRoot(document.getElementById('root'))
 if (import.meta.env.BASE_URL === '/') takeInvite()
 open()

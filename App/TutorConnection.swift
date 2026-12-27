@@ -15,6 +15,8 @@ struct TutorConnection:Codable {
     let token:String
     var certificateSHA256:String?=nil
     var supportsRemoteSpeech:Bool?=nil
+    var direct: Bool? = nil
+    var name: String { direct == true ? "OpenRouter" : "Private relay" }
     private static var item:[String:Any] { [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"app.noesis.tutor.connection",kSecAttrAccount as String:"connection"] }
     static func load() throws -> Self? {
         var query=item
@@ -39,7 +41,13 @@ struct TutorConnection:Codable {
         guard status==errSecSuccess else{throw StudyError.message("The tutor connection could not be saved in Keychain.")}
     }
     private func validate() throws {
-        guard endpoint.scheme?.lowercased()=="https", let host=endpoint.host, !host.isEmpty,
+        if direct == true {
+            guard endpoint == DirectTutor.base, certificateSHA256 == nil, supportsRemoteSpeech != true,
+                  DirectTutor.valid(token) else {throw StudyError.message("Reconnect OpenRouter.")}
+            return
+        }
+        guard !token.hasPrefix("sk-"), endpoint.host?.lowercased() != DirectTutor.base.host,
+              endpoint.scheme?.lowercased()=="https", let host=endpoint.host, !host.isEmpty,
               endpoint.user==nil,endpoint.password==nil,endpoint.query==nil,endpoint.fragment==nil,
               token.range(of:"^[A-Za-z0-9_-]{32,160}$",options:.regularExpression) != nil else {
             throw StudyError.message("Enter the HTTPS service address and private tester code from your invite.")
@@ -57,6 +65,7 @@ struct TutorConnection:Codable {
         }
     }
     private func request(_ path:String,_ body:[String:Any]) throws -> URLRequest {
+        guard direct != true else {throw StudyError.message("A private relay is required for this feature.")}
         try validate()
         var request=URLRequest(url:endpoint.appendingPathComponent(path))
         request.httpMethod="POST"
@@ -170,7 +179,7 @@ struct TutorConnection:Codable {
         throw StudyError.message("Tutor connection interrupted.")
     }
 }
-private final class NoRedirect:NSObject,URLSessionTaskDelegate {
+final class NoRedirect:NSObject,URLSessionTaskDelegate {
     let host:String?,pin:String?
     init(host:String?,pin:String?){self.host=host;self.pin=pin}
     // AsyncBytes may deliver the challenge to the task delegate. Both paths
@@ -201,6 +210,11 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
 }
 struct TutorConnectionView:View {
     @Environment(\.dismiss) var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var authorization: TutorAuthorization?
+    @State private var code = ""
+    @State private var account = ""
+    @State private var relay = false
     @State private var address=""
     @State private var pin:String?
     @State private var token=""
@@ -213,6 +227,58 @@ struct TutorConnectionView:View {
     var body:some View {
         NavigationStack {
             Form {
+                if connected {
+                    Section("Saved on this iPad") {
+                        Label(account, systemImage: "checkmark.circle.fill")
+                        Text("In a notebook, open Tutor → + → Proactive tutor. Review ink sharing, circle your work, then start live checks.")
+                            .font(.footnote)
+                        if account == "OpenRouter" {
+                            Link("Manage or revoke access on OpenRouter", destination: URL(string:"https://openrouter.ai/settings/keys")!)
+                        }
+                    }
+                }
+                if !relay {
+                    Section {
+                        Text("Use your own OpenRouter account for questions and optional handwriting checks. No server setup.")
+                        Text("OpenRouter and its model provider receive shared work. Usage costs credits. Review the proposed $2 key limit and 30-day expiry before approving. You can change both there.")
+                            .font(.footnote)
+                        Button(authorization == nil ? "Continue with OpenRouter" : "Restart authorization", systemImage:"arrow.up.right.square") {
+                            do {
+                                let attempt = try TutorAuthorization()
+                                authorization = attempt
+                                issue = ""
+                                code = ""
+                                openURL(attempt.url)
+                            } catch { issue = error.localizedDescription }
+                        }
+                        if let attempt = authorization {
+                            Text("Return here and paste the one-time code within 10 minutes. Keep this sheet open.")
+                            SecureField("Authorization code",text:$code)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            Button(connecting ? "Connecting…" : connected ? "Replace saved connection" : "Connect account") {
+                                connecting = true
+                                issue = ""
+                                Task { @MainActor in
+                                    defer { connecting = false }
+                                    do {
+                                        let connection = try await attempt.connect(code)
+                                        try connection.save()
+                                        account = connection.name
+                                        connected = true
+                                        authorization = nil
+                                        code = ""
+                                        issue = "Connected. Open a notebook to choose what to share."
+                                    } catch { issue = error.localizedDescription }
+                                }
+                            }.disabled(code.isEmpty)
+                        }
+                    } header: { Text("OpenRouter · GPT-4.1 mini") }
+                    footer: {
+                        Text("Your credential stays in this iPad’s Keychain and goes only to OpenRouter. Sharing is off until you allow it in a notebook. Offline prompts remain free.")
+                    }
+                    Button("Use a private relay instead") { relay = true; authorization = nil; code = ""; issue = "" }
+                } else {
+                Button("Back to OpenRouter") { relay = false; issue = ""; token = ""; consent = false }
                 Section {
                     Button("Open private invite", systemImage: "envelope.open"){importing=true}
                 } header: { Text("Pair with your tutor").foregroundStyle(StudyAppearance.accent) }
@@ -228,7 +294,7 @@ struct TutorConnectionView:View {
                     Text("Keep studying offline by closing this screen. The tutor never needs your provider key.")
                         .font(.footnote)
                 } header: { Text("What you share").foregroundStyle(StudyAppearance.accent) }
-                if !issue.isEmpty {Text(issue)}
+
                 Button(connecting ? "Connecting…" : "Connect tutor") {
                     connecting=true
                     issue=""
@@ -243,6 +309,8 @@ struct TutorConnectionView:View {
                         } catch {issue=error.localizedDescription}
                     }
                 }.disabled(connecting || !consent || address.isEmpty || token.isEmpty)
+                }
+                if !issue.isEmpty {Text(issue)}
                 if connected {
                     Button("Disconnect tutor",role:.destructive){confirmingRemoval=true}
                         .confirmationDialog("Remove the saved connection from this iPad?",isPresented:$confirmingRemoval,titleVisibility:.visible) {
@@ -251,15 +319,22 @@ struct TutorConnectionView:View {
                                 catch {issue=error.localizedDescription}
                             }
                         } message: {
-                            Text("Your notebooks stay here. You’ll need a new invite to reconnect.")
+                            Text("Your notebooks stay here. This removes the local credential. Revoke it separately in your provider account or with your relay host.")
                         }
                 }
             }.disabled(connecting)
              .studyListAppearance()
+             .interactiveDismissDisabled(connecting)
              .navigationTitle("Tutor connection")
              .toolbar {Button("Close"){dismiss()}.disabled(connecting)}
         }.onAppear {
-            do {if let saved=try TutorConnection.load(){address=saved.endpoint.absoluteString;connected=true;issue="A tutor is connected. Enter a new code to replace it."}}
+            do {
+                if let saved=try TutorConnection.load() {
+                    account=saved.name
+                    connected=true
+                    if saved.direct != true { address=saved.endpoint.absoluteString }
+                }
+            }
             catch {issue=error.localizedDescription}
         }.fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
             do {
