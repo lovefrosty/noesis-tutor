@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'">
+<title>Study tutor</title><link rel="stylesheet" href="study.css">
+<main>
+<section id="locked" hidden><h1>Unaided</h1><p id="lockedQuestion"></p></section>
+<div id="study">
+  <div id="thread">
+    <p id="problem"></p>
+    <section id="history" aria-label="Conversation" aria-live="polite"></section>
+    <div id="rating" hidden><button data-grade="1">Again</button><button data-grade="2">Hard</button><button data-grade="3">Good</button></div>
+    <details id="prediction" hidden><summary>Hint</summary><button id="suggestion"></button></details>
+  </div>
+  <div id="transient">
+    <section id="consent" hidden><strong>Use private tutor?</strong>
+      <p>The relay and AI provider receive your message, recent turns, two study notes and attachments. Hosted voices send reply text.</p>
+      <label><input id="shareInk" type="checkbox" checked> Share visible ink, page text, model or lecture step</label>
+      <button id="connect">Allow this session</button><button id="local">Stay local</button>
+    </section>
+    <section id="agentCard" hidden>
+      <strong>Proactive tutor</strong>
+      <p>After you write and pause for 10 seconds, a lightbulb offers a prompt. Open it when you want help. New writing clears it.</p>
+      <p>Local mode uses the current lesson and edit timing. It cannot read handwriting. Nothing is sent.</p>
+      <button id="localAgent">Start local prompts</button>
+      <p id="inkInfo"></p>
+      <button id="inkAgent" hidden>Start live ink checks</button>
+      <button id="agentCircle" hidden>Circle work</button>
+    </section>
+    <section id="examples" hidden><div id="topics"></div></section>
+    <section hidden id="goalEditor"><textarea id="goalInput" aria-label="Problem" maxlength="1500"></textarea><button id="applyGoal">Use problem</button></section>
+    <section id="sources" hidden>
+      <details id="courseExcerpt" hidden><summary id="courseLocator"></summary>
+        <p id="courseText"></p><button id="useCourse">Use this excerpt</button>
+      </details>
+      <select aria-label="Public topic" id="catalog"></select><small id="readingSite"></small><p id="sourceNote"></p>
+      <button id="openSource">Open reading</button><button id="searchWeb">Search web</button>
+      <small>Only this topic opens in your browser.</small>
+    </section>
+    <button id="closeCard" aria-label="Dismiss" hidden>×</button>
+  </div>
+  <div id="agentStrip" hidden><button id="showCue" hidden>Hint available</button><span id="agentLabel"></span><button id="agentStop">Stop</button></div>
+  <div id="feedback"><p id="status" role="status"></p><button id="retry" hidden>Retry</button></div>
+  <figure hidden id="preview"><img id="crop" alt="Selected ink"><figcaption id="cropCaption"></figcaption><div id="selectionActions"></div></figure>
+  <div id="stateBar">
+    <span id="voiceState" role="status"></span>
+    <button hidden id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12"/><path d="M7 5l12 7-12 7Z"/></svg></button>
+    <button hidden id="mute" aria-label="Mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3ZM17 9l5 6m-5 0 5-6"/><path d="M3 9h4l5-4v14l-5-4H3ZM16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button>
+    <button hidden id="stop" aria-label="Stop" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+  </div>
+  <div id="composer">
+    <details id="tools">
+      <summary aria-label="Add or use a tool" title="Add or use a tool">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </summary>
+      <div id="tray">
+        <button id="upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v9a6 6 0 0 1-12 0V8m5 0v8a1.5 1.5 0 0 0 3 0V7"/></svg>Upload file</button>
+        <button id="chooseLesson">Lessons</button>
+        <button id="agent">Proactive tutor</button><button id="worksheet">Worksheet</button>
+        <button id="alone">Try alone</button>
+        <button id="privacy" hidden></button>
+        <details id="studyActions"><summary>More</summary>
+        <div id="composerActions"><button id="attach">Circle work</button><button id="listen" hidden>Listen</button></div>
+        <button id="quickVoice" hidden>Dictate</button>
+        <div id="practiceShortcuts" hidden><button id="steps">Show steps</button><button id="another">Try another</button></div>
+        <button id="suggestModel" hidden></button><button id="demo" hidden>Animation</button>
+        <button id="sourceStrip">Find a source</button>
+        <button id="model">Model lab</button>
+        <button id="editGoal">Edit problem</button>
+        <div class="actions"><label><input type="checkbox" id="speakReplies"> Speak replies</label><label>Voice <select id="speechVoice"><option value="default">System voice</option></select></label></div>
+<label><input type="checkbox" id="interruptible"> Stop when I speak <small>(mic during playback)</small></label>
+<button id="attachReference">Use PDF selection</button>
+<details id="referenceEntry"><summary>Add excerpt</summary>
+<label for="referenceLocator">Source or page</label><input id="referenceLocator" maxlength="120" placeholder="Handout, page 2">
+<label for="referenceText">Selected wording</label><textarea id="referenceText" rows="2" maxlength="500"></textarea>
+<button id="saveReference">Attach excerpt</button></details>
+<div id="referencePreview" hidden><p id="quotedReference"></p><button id="removeReference">Remove excerpt</button></div>
+<button id="observe" class="quiet"></button><button id="voice">Dictate</button><label for="reason">Why does your step work?</label><textarea id="reason" rows="2" maxlength="1200"></textarea><label id="aidLabel" hidden><select id="confidence" aria-label="Review confidence"><option value="">Confidence…</option><option value="sure">Sure</option><option value="unsure">Unsure</option><option value="guessing">Guessing</option></select><input id="aid" type="checkbox"> I tried this review from memory, before looking at help.</label><div class="actions"><button id="hint">Hint</button><button id="check">Check my step</button><button id="explain">Explain</button><button id="formula">Formula</button><button id="solution">Show solution</button><button id="set">Set problem</button><button id="clear">Remove attachment</button></div>
+
+        <details id="timingPanel"><summary>Voice timings</summary>
+          <label><input type="checkbox" id="measure"> Save on device</label>
+          <p id="timingStats"></p><ol id="timingRows"></ol>
+          <button hidden id="clearTimings">Clear timings</button>
+        </details>
+        <p id="connectionNote" class="quiet" hidden></p></details>
+      </div>
+    </details>
+    <textarea id="draft" rows="1" maxlength="1800" placeholder="Message" aria-label="Message"></textarea>
+    <button id="talk" aria-label="Talk" title="Talk">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-8v12m4-15v18m4-14v10m4-7v4"/></svg>
+      <span id="dot"></span>
+    </button>
+    <button id="ask" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+  </div>
+</div></main>
+<script src="coach.js"></script><script src="tutor-policy.js"></script><script src="session.js"></script><script src="proactive.js"></script><script src="pilot.js"></script><script src="workspace.js"></script></html>

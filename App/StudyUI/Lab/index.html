@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'">
+<title>Model lab</title>
+<link rel="stylesheet" href="lab.css">
+<main>
+<header><span>MODEL LAB</span><button id="reset">Reset</button></header>
+<select id="type" aria-label="Choose a model">
+<option value="sigmoid">Sigmoid and slope</option>
+<option value="cycles">Cycles and decay</option>
+<option value="projection">Shortest distance</option>
+</select>
+<p id="prompt"></p>
+<canvas width="600" height="420" role="img"></canvas>
+<output id="value"></output>
+<section id="sliders"></section>
+<footer><button id="play">Trace</button><button id="step">Step +</button></footer>
+<details><summary>How does it work?</summary><p id="explain"></p></details>
+</main>
+<script src="lab.js"></script>
+</html>

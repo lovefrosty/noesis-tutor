@@ -1,0 +1,22 @@
+{
+  "name": "noesis-tutor",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "tutor": "node service/tutor.mjs",
+    "test": "node --test Tests/*.test.cjs Tests/*.test.mjs",
+    "test:demos": "node Tests/demo-player.cjs",
+    "test:browser": "node Tests/study-browser.cjs",
+    "test:pilot": "node Tests/pilot-browser.cjs",
+    "test:agent": "node Tests/agent.cjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.82.0"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
+  }
+}

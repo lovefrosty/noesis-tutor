@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Noesis · Video lessons</title><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="styles.css"></head>
+<body><header><div><b>∿</b> Noesis <span>/ Video lessons</span></div>
+<button class="mint" id="new">＋ Select lecture</button></header>
+<main><section><div class="choices"><button id="laplace">Laplace transform</button><button id="sarimax">SARIMAX</button><button id="custom" hidden>My lecture</button></div>
+<h1 id="title"></h1><p id="source"></p>
+<div id="stage">
+<canvas aria-label="Animated lesson chart" id="film" width="1280" height="720"></canvas>
+<div id="controls"><input type="range" id="seek" step=".01" value="0" min="0" max="1" aria-label="Position">
+<div class="bar"><button class="mint" id="play">▶ Play</button><button id="replay" aria-label="Replay step">↺</button><output id="time"></output>
+<select id="rate" aria-label="Playback speed"><option value=".75">0.75×</option><option value=".9">0.9×</option><option selected value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select><button id="mute">Voice on</button><button id="ask">Ask tutor</button></div></div></div>
+<p id="status" role="status"></p>
+<div class="study"><label><input type="checkbox" id="wait"> Wait for me after each question</label>
+<button id="prev">← Previous line</button><button id="next">Next line →</button></div>
+<div id="transcript"><small id="step"></small><p class="sr-only" id="words"></p></div>
+<p class="small">AI narration · Cedar · OpenAI &nbsp; / &nbsp; Space to pause, ← → to seek</p>
+</section>
+<aside>
+<div id="panel" hidden><div class="bar"><strong>Paused at <span id="stamp"></span></strong><button id="back">Steps</button></div>
+<p id="topic"></p><form id="chat"><textarea id="question" maxlength="900" required placeholder="What changed on this line?"></textarea><p class="small">Ask sends this frame, step and question to OpenAI through your Mac.</p>
+<button class="mint" id="send">Ask about this frame</button></form>
+<p id="answer" role="status"></p><button id="resume">▶ Resume lesson</button></div>
+<div id="outline"><small>Lesson steps</small><nav id="scenes"></nav></div></aside></main>
+<dialog id="chooser"><div class="bar"><strong>Create a lesson</strong><button id="close">Close</button></div>
+<p>Choose a PDF, Markdown or text file, or paste lecture notes.</p>
+<input type="file" id="file" accept=".pdf,.txt,.md,application/pdf,text/plain">
+<div id="range" hidden>Pages <input type="number" min="1" id="from" value="1"> to <input type="number" min="1" id="to" value="1"> <span id="total"></span></div>
+<textarea id="notes" maxlength="12000" rows="6" placeholder="Paste a passage, or add a question about the selected pages."></textarea>
+<p class="small">Generate sends up to five selected pages and this text to OpenAI. Only the script goes to the AI voice. No automatic uploads. The new lesson stays in this tab until replaced or closed. Your Mac caches the recordings privately.</p>
+<button class="mint" id="generate">Generate guided lesson</button><p id="progress" role="status"></p></dialog>
+<script src="katex/katex.min.js"></script><script src="examples.js"></script><script src="timing.js"></script><script src="orders.js"></script><script src="draw.js"></script><script src="player.js"></script></body></html>

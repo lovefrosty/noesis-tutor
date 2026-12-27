@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; media-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Video lessons</title>
+<link rel="stylesheet" href="notebook.css">
+</head>
+<body>
+<main>
+<select id="lesson" aria-label="Video lesson">
+<option value="laplace">Laplace</option>
+<option value="sarimax">SARIMAX</option>
+</select>
+<canvas id="film" width="1280" height="720" aria-label="Animated board"></canvas>
+<div class="time"><input id="seek" aria-label="Chapter position" type="range" min="0" max="1" step="0.001" value="0"><output id="clock"></output></div>
+<div class="controls">
+<button id="back" aria-label="Previous chapter">‹</button>
+<button id="play">Play</button>
+<button id="next" aria-label="Next chapter">›</button>
+<select id="speed" aria-label="Playback speed"><option value="0.8">0.8×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+</div>
+<div class="chapters">
+<span id="heading" aria-hidden="true"></span>
+<select id="chapter" aria-label="Chapter"></select>
+</div>
+<label><input id="wait" type="checkbox" checked> Pause for predictions</label>
+<p id="status" role="status"></p>
+<p id="line" aria-hidden="true"></p>
+<p id="words"></p>
+<audio id="audio" preload="auto"></audio>
+</main>
+<script src="examples.js"></script><script src="timing.js"></script>
+<script src="orders.js"></script><script src="draw.js"></script>
+<script src="notebook.js"></script>
+</body>
+</html>
