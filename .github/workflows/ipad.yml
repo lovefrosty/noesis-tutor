@@ -1,0 +1,27 @@
+name: iPad build
+on:
+  push:
+    branches: ['release/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile the release for a physical iPad without signing
+        run: |
+          xcodebuild -version
+          xcodebuild -quiet -project Noesis.xcodeproj -scheme Noesis -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" \
+            CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/build/Build/Products/Release-iphoneos/Noesis.app"
+          test -s "$app/StudyUI/proactive.js"
+          test -s "$app/video-creator/notebook.html"
+          test -s "$app/Assets.car"
+          plutil -extract CFBundleShortVersionString raw "$app/Info.plist"
+          plutil -extract CFBundleVersion raw "$app/Info.plist"

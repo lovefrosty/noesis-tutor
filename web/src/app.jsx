@@ -957,7 +957,7 @@ function App({ profile, warning }) {
                 Write beside your lecture with Apple Pencil. The app runs in Swift Playground on iPadOS 18
                 or later.
               </p>
-              <a className="primary" download href="https://github.com/lovefrosty/noesis-tutor/releases/download/v0.1.0/Noesis-iPad-0.1.0.zip">
+              <a className="primary" download href="https://github.com/lovefrosty/noesis-tutor/releases/download/v0.2.0/Noesis-iPad-0.2.0.zip">
                 <Download /> Download iPad project
               </a>
               <p>
