@@ -1,5 +1,11 @@
 # Noesis Tutor releases
 
+## v0.2.0 · Connect your own AI account
+
+- Connect OpenRouter from Notebooks with a single-use code. Live tutor requests go directly to OpenRouter. Offline prompts and the optional private relay are still available.
+- Review sharing, circle a step and start live checks in one flow. Direct ink sharing defaults to off. Each notebook session requires permission.
+- Added a physical-device compilation check and a [manual TestFlight upload workflow](docs/TestFlight.md). GitHub downloads remain Swift Playground projects until a separate Apple beta invitation is available.
+
 ## v0.1.0 · iPad and video library
 
 The first public release includes PencilKit notebooks, optional proactive prompts, a self-hosted tutor connection, practice sheets, independent attempts and local backup. The companion library includes 18 topics, two narrated video lessons, quizzes and a scratchpad. The experience simulator is outside this release.
