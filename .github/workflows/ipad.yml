@@ -26,14 +26,4 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" \
             -archivePath "$RUNNER_TEMP/Noesis.xcarchive" CODE_SIGNING_ALLOWED=NO archive
           app="$RUNNER_TEMP/Noesis.xcarchive/Products/Applications/Noesis.app"
-          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.noesis.tutor
-          plutil -lint "$app/PrivacyInfo.xcprivacy"
-          python3 -c 'import plistlib,sys; a,b=(plistlib.load(open(p,"rb")) for p in sys.argv[1:]); sys.exit(a != b)' App/PrivacyInfo.xcprivacy "$app/PrivacyInfo.xcprivacy"
-          test -s "$app/Noesis"
-          test -s "$app/StudyUI/proactive.js"
-          grep -q 'id="followPage"' "$app/StudyUI/index.html"
-          grep -q 'checkPage(watch)' "$app/StudyUI/workspace.js"
-          test -s "$app/video-creator/notebook.html"
-          test -s "$app/Assets.car"
-          plutil -extract CFBundleShortVersionString raw "$app/Info.plist"
-          plutil -extract CFBundleVersion raw "$app/Info.plist"
+          bash scripts/verify-ipad-archive.sh "$app" 3
