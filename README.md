@@ -2,7 +2,7 @@
 
 **[Download Noesis Tutor for iPad · 0.2.0 build 3 (ZIP)](https://github.com/lovefrosty/noesis-tutor/releases/download/v0.2.0-build.3/Noesis-Tutor-0.2.0-3.zip)**
 
-Write with Apple Pencil and pause. With **Follow my writing** enabled, Noesis can spot a step worth checking and offer a hint while chat is closed. You can keep writing without circling anything.
+This is an interactive tutor that you can work with on an I-Pad with an apple pencil. There is a AI-tutor embdedded into the app that has perfect context of what you write down as well as your previous experience when talking or working with the tutor. So working with the tutor builds on itself. 
 
 ### Open on iPad
 
