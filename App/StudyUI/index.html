@@ -5,6 +5,12 @@
 <section id="locked" hidden><h1>Unaided</h1><p id="lockedQuestion"></p></section>
 <div id="study">
   <div id="thread">
+    <div id="welcome" hidden>
+      <strong>Where are you stuck?</strong>
+      <p>Write on the page or talk through a step. I can give you a nudge without solving it for you.</p>
+      <button id="startFollow">Follow my writing</button>
+      <button id="tryLesson">Explore lessons</button>
+    </div>
     <p id="problem"></p>
     <section id="history" aria-label="Conversation" aria-live="polite"></section>
     <div id="rating" hidden><button data-grade="1">Again</button><button data-grade="2">Hard</button><button data-grade="3">Good</button></div>
@@ -13,12 +19,16 @@
   <div id="transient">
     <section id="consent" hidden><strong>Use private tutor?</strong>
       <p id="sharingNote">The relay and AI provider receive your message, recent turns, two study notes and attachments. Hosted voices send reply text.</p>
-      <label><input id="shareInk" type="checkbox" checked> Share visible ink, page text, model or lecture step</label>
+      <label><input id="shareInk" type="checkbox" checked> Include current visible ink, page text, model or lecture step with each question</label>
       <button id="connect">Allow this session</button><button id="local">Stay local</button>
     </section>
     <section id="agentCard" hidden>
       <strong>Proactive tutor</strong>
-      <p>After you write and pause for 10 seconds, a lightbulb offers a prompt. Open it when you want help. New writing clears it.</p>
+      <div id="followOption" hidden>
+        <p id="followInfo"></p>
+        <button id="followPage">Follow my writing</button>
+      </div>
+      <p>Prefer an occasional prompt after a pause? Tap the lightbulb to reveal it.</p>
       <p>Local mode uses the current lesson and edit timing. It cannot read handwriting. Nothing is sent.</p>
       <button id="localAgent">Start local prompts</button>
       <p id="inkInfo"></p>
@@ -47,6 +57,7 @@
     <button hidden id="mute" aria-label="Mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3ZM17 9l5 6m-5 0 5-6"/><path d="M3 9h4l5-4v14l-5-4H3ZM16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button>
     <button hidden id="stop" aria-label="Stop" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
   </div>
+  <button id="pageScope" hidden></button>
   <div id="composer">
     <details id="tools">
       <summary aria-label="Add or use a tool" title="Add or use a tool">
@@ -84,7 +95,7 @@
         <p id="connectionNote" class="quiet" hidden></p></details>
       </div>
     </details>
-    <textarea id="draft" rows="1" maxlength="1800" placeholder="Message" aria-label="Message"></textarea>
+    <textarea id="draft" rows="1" maxlength="1800" placeholder="Ask the tutor" aria-label="Message"></textarea>
     <button id="talk" aria-label="Talk" title="Talk">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-8v12m4-15v18m4-14v10m4-7v4"/></svg>
       <span id="dot"></span>

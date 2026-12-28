@@ -100,9 +100,9 @@ const file=name=>pathToFileURL(path.resolve(__dirname,'../App/StudyUI/',name)).h
       exam=null;
     }
     await page.goto(file('index.html'));await until('!!state');
-    assert.equal(await page.locator('#study').innerText(),'');
-    assert.equal(await page.locator('#study button:visible').count(),2);
-    assert.equal(await page.locator('#draft').getAttribute('placeholder'),'Message');
+    assert.match(await page.locator('#study').innerText(),/Follow my writing/);
+    assert.equal(await page.locator('#study button:visible').count(),4);
+    assert.equal(await page.locator('#draft').getAttribute('placeholder'),'Ask the tutor');
     pageReference={locator:'Task · p. 1',text:'What is the period of the orbit?'};
     await click('alone');await until("!$('goalEditor').hidden");
     assert.equal(await page.locator('#goalInput').inputValue(),pageReference.text);

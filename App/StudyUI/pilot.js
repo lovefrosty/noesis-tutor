@@ -29,6 +29,9 @@ const Pilot = (() => {
     $('mute').setAttribute('aria-label',muted?'Unmute':'Mute');
     $('mute').title=muted?'Unmute':'Mute';
     $('privacy').hidden=!enabled||!source||!$('consent').hidden;
+    $('pageScope').hidden=!enabled||!source||!granted||locked()||!$('consent').hidden;
+    $('pageScope').textContent=pageWatch?'Following this page · Sharing settings':scope()?(p().attachment?'Circled work · Sharing settings':'Current page · Shared on ask'):'Page sharing off';
+    $('pageScope').onclick=()=>$('privacy').click();
     $('privacy').textContent=granted?'Sharing settings':'Private tutor';
     for(const option of $('speechVoice').options)option.disabled=option.value.startsWith('openai-')&&!available();
     const label=locked()?'Unaided':paused?'Paused':dictation?'Listening':playing?'Speaking':request?'Thinking':following?'Ready':'Off';
@@ -53,7 +56,7 @@ const Pilot = (() => {
   }
   function halt(message='',pause=false,keepLocal=false){
     if(!keepLocal)LocalAgent.stop();
-    following=false;paused=pause;state.paused=true;
+    stopWatching();following=false;paused=pause;state.paused=true;
     interrupt();render();status(message);
   }
   function reset(){
@@ -357,6 +360,22 @@ const Pilot = (() => {
     $('connectionNote').textContent=value?'':'Local practice only. Say your step aloud. Offline lessons cannot read handwriting.';
     render();const next=deferred;deferred=null;if(next)await next();
   }
+  async function followPage(){
+    if(!enabled||!source||locked()||!active||request||pageWatch)return;
+    const target=p(), context=contextStamp;
+    halt();
+    const stamp=generation;
+    const revision=await native('beginFollow',{session:state.session,problem:target.id});
+    if(!Number.isSafeInteger(revision)||generation!==stamp||contextStamp!==context||target!==p()||!allowed()||$('agentCard').hidden){
+      await native('endFollow');return;
+    }
+    granted=decided=true;$('shareInk').checked=true;deferred=null;
+    $('connectionNote').hidden=true;
+    target.attachment=null;dismiss();
+    pageWatch={revision, pending:false};
+    state.paused=false;render();status('');
+    await save();
+  }
   async function talk(){
     if(locked()||!authorize(talk))return;
     if(following&&dictation){if(!p().draft.trim())halt();else await dictate(true);return;}
@@ -379,6 +398,9 @@ const Pilot = (() => {
     $('measure').onchange=()=>{if(!$('measure').checked)sample=null;};
     $('timingPanel').ontoggle=showTimings;
     act('clearTimings',async()=>{sample=null;delete state.timings;showTimings();await save();});
+    act('followPage',followPage);
+    act('startFollow',()=>$('agent').click());
+    act('tryLesson',()=>$('chooseLesson').click());
     act('connect',()=>allow(true));act('local',()=>allow(false));
     act('privacy',()=>{halt();deferred=null;card('consent');});
     act('closeCard',()=>{deferred=null;dismiss();controls();});

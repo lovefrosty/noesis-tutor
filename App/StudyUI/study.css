@@ -118,3 +118,28 @@ summary::-webkit-details-marker {display:none}
 #localAgent,#agentConsent,#inkAgent,#agentCircle {background:#c9dcff;color:#112345;font-weight:600;width:100%;text-align:center}
 #inkInfo {color:var(--secondary)}
 #agent {font-weight:600}
+#pageScope { align-self:flex-start; min-height:34px; padding:5px 11px; margin:3px 0 6px; font-size:.8rem; border:0; border-radius:11px; color:var(--secondary); background:var(--surface) }
+#composer {border-radius:20px}
+@media(prefers-reduced-motion:no-preference){#history article{animation:enterTurn .18s ease-out}@keyframes enterTurn{from{opacity:.3;transform:translateY(4px)}}}
+
+/* Match the iPad notebook and keep the composer within reach. */
+:root { color-scheme:light; --paper:#fff; --text:#1f293e; --surface:#f3f6fc; --secondary:#586781; --line:#bcc7d9 }
+#study {padding:0 14px 14px}
+#thread {padding:0 2px}
+#welcome {margin:28px 4px 0}
+#welcome strong {font-size:1.18em;letter-spacing:-.4px}
+#welcome p {margin:7px 0 18px;color:var(--secondary);font-size:.94em}
+#welcome button,#followPage {width:100%;text-align:center;font-weight:600;border-radius:14px;font-size:.92em}
+#tryLesson {margin-top:6px;color:#3453c6;background:#edf2ff}
+#ask,#followPage,#startFollow,#connect {background:#3a60e9;color:white}
+#followOption {border-bottom:1px solid #dce2ee;padding-bottom:16px;margin-bottom:16px}
+#transient,#tray {box-shadow:0 6px 28px #17264b1a;background:white}
+#agentStrip {background:#eff8f4;color:#16684d}
+#agentStop {color:#425879}
+#pageScope {background:none;margin:0;padding-left:6px}
+article[data-kind=hint] {background:#f2f5ff;border-radius:16px;padding:12px 14px}
+article[data-kind=hint]::before {content:'✦   A hint';display:block;font-weight:600;font-size:.82em;color:#3557cd;margin-bottom:4px}
+#composer:focus-within {border-color:#6485f4;box-shadow:0 0 0 3px #3a60e90e}
+#composer {background:#f8f9fd;border-color:#dfe4ef}
+#draft {font-size:.92em}
+article button.pin {color:#3454c6;background:white;font-size:.86em;border:1px solid #dfe6fa;margin-top:4px}

@@ -4,6 +4,10 @@ Write a step on iPad, pause for a prompt, and try a new problem on your own. The
 
 **[Download the iPad project](https://github.com/lovefrosty/noesis-tutor/releases/download/v0.2.0/Noesis-iPad-0.2.0.zip)** · [Open the video library](https://lovefrosty.github.io/noesis-tutor/) · [All v0.2.0 downloads](https://github.com/lovefrosty/noesis-tutor/releases/tag/v0.2.0)
 
+## Notebook preview
+
+The [notebook preview guide](docs/Notebook-preview.md) covers the local iPad redesign, automatic checks after a writing pause, and how to stop sharing. This feature is in the source preview. The v0.2.0 ZIP linked above still uses the original interface.
+
 ## Start on iPad
 
 You need iPadOS 18 or later and Apple's Swift Playground app. This release is a runnable Swift project. TestFlight distribution is pending Apple signing and beta review. See the [publisher checklist](docs/TestFlight.md).

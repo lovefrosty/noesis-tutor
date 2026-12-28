@@ -14,8 +14,8 @@ struct StudyCrop {
          "hash":SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined(),
          "revision":revision, "rect":["x":world.minX,"y":world.minY,"width":world.width,"height":world.height]]
     }
-    static func render(_ snapshot: PKDrawing, rect: CGRect, world: CGRect, revision: Int) throws -> StudyCrop? {
-        guard snapshot.strokes.contains(where: { $0.renderBounds.intersects(rect) }) else {return nil}
+    static func render(_ snapshot: PKDrawing, rect: CGRect, world: CGRect, revision: Int, labels:[PageLabel]=[]) throws -> StudyCrop? {
+        guard labels.contains(where:{$0.frame.intersects(world)}) || snapshot.strokes.contains(where: { $0.renderBounds.intersects(rect) }) else {return nil}
         let scale=min(2,640/max(rect.width,rect.height))
         let format=UIGraphicsImageRendererFormat()
         format.scale=scale;format.opaque=true
@@ -25,6 +25,9 @@ struct StudyCrop {
             output=UIGraphicsImageRenderer(size:rect.size,format:format).jpegData(withCompressionQuality:0.78) { context in
                 UIColor.white.setFill()
                 context.fill(CGRect(origin:.zero,size:rect.size))
+                for label in labels where label.frame.intersects(world) {
+                    label.draw(offset:CGPoint(x:-world.minX,y:-world.minY))
+                }
                 ink.draw(in:CGRect(origin:.zero,size:rect.size))
             }
         }
@@ -61,5 +64,21 @@ final class CircleOverlay: UIView {
     }
     override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent?){
         if let touch=contact,touches.contains(touch){finished?(nil)}
+    }
+}
+
+extension PageLabel {
+    var attributes:[NSAttributedString.Key:Any] {
+        let base=UIFont.systemFont(ofSize:21,weight:bold ? .bold:.regular)
+        var descriptor=base.fontDescriptor
+        if italic {descriptor=descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(.traitItalic)) ?? descriptor}
+        return [.font:UIFont(descriptor:descriptor,size:21),.foregroundColor:UIColor(hex:color)]
+    }
+    var frame:CGRect {
+        let size=(text as NSString).boundingRect(with:CGSize(width:300,height:2000),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:attributes,context:nil).size
+        return CGRect(x:x,y:y,width:min(300,max(12,ceil(size.width)+1)),height:max(26,ceil(size.height)))
+    }
+    func draw(offset:CGPoint) {
+        (text as NSString).draw(with:frame.offsetBy(dx:offset.x,dy:offset.y),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:attributes,context:nil)
     }
 }

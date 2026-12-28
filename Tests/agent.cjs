@@ -13,18 +13,27 @@ const {planTurn}=require('../App/StudyUI/tutor-policy.js');
     page.on('pageerror',e=>errors.push(e.message));
     page.on('request',r=>{if(!r.url().startsWith('file:'))errors.push(r.url())});
     const home=pathToFileURL(path.resolve(__dirname,'../App/StudyUI/index.html')).href;
+    let hold, hintBody="Check the sign before the second term.", digest="e", online=true;
     let direct=false,revision=1,lastEdit=null,saved=null,source=null,summary=null,writing=false;
     const crop=ch=>({rect:{x:10,y:12,width:100,height:80},revision,hash:ch.repeat(64),image:'data:image/jpeg;base64,YWJj'});
     await page.exposeFunction('fixture',async({action,...args})=>{
       calls.push(action);
       if(action==='load')return {direct,key:'lab',pilot:true,sample:false,source,state:saved};
-      if(action==='metrics')return {active:true,online:true,revision,lastEdit,writing,changes:revision};
+      if(action==='beginFollow')return revision;
+      if(action==='followCrop')return crop(digest);
+      if(action==='metrics')return {active:true,online,revision,lastEdit,writing,changes:revision};
       if(action==='summary')summary=args;
       if(action==='save')saved=JSON.parse(args.snapshot);
       if(action==='capture')return crop('c');
       if(action==='circle')return crop('b');
       if(action==='request'){
         requests.push(args);
+        if(args.body.context.contentHash===digest.repeat(64)){
+          if(hold)await hold;
+          return {source:{documentId:source.id,page:1,contentHash:args.body.context.contentHash},
+            policy:planTurn(args.body).receipt,model:'fixture',
+            result:JSON.stringify({title:hintBody?'Hint available':'Continue',body:hintBody})};
+        }
         return {source:{documentId:source.id,page:source.page,contentHash:args.body.context.contentHash},model:'fixture',
           policy:planTurn(args.body).receipt,result:direct?JSON.stringify({title:'Hint available',body:'Which term changes?'}):{title:'Hint available',body:'Which term depends on this weight?'}};
       }
@@ -92,5 +101,48 @@ const {planTurn}=require('../App/StudyUI/tutor-policy.js');
     await write();await page.clock.fastForward(125000);await tick();
     assert.equal(requests.length,1);assert.deepEqual(errors,[]);
     console.log('Direct account passed: consent off by default, guided circle, explicit start, validated JSON prompt and no automatic restart.');
+    saved=null;requests.length=0;calls.length=0;
+    await page.reload();await tap('startFollow');await tap('followPage');
+    await page.locator('#agentStrip').waitFor();
+    const wait=ms=>page.clock.fastForward(ms);
+    const event=(kind,v=true)=>page.evaluate(([k,v])=>studyEvent(k,v),[kind,v]);
+    await wait(21000);await tick();assert(!calls.includes('followCrop'));
+    await event('collapseTutor');await write();await wait(3000);await tick();
+    assert.equal(requests.length,0);
+    writing=true;await wait(2000);await tick();writing=false;
+    online=false;await tick();online=true;
+    assert(!calls.includes('followCrop'));
+    await tick();await page.locator('article[data-kind=hint]').waitFor();
+    if(process.argv.includes('--preview'))await page.screenshot({path:'dist/Follow-preview.png'});
+    assert.equal(requests.length,1);assert.equal(summary.followingPage,true);
+    assert.deepEqual(requests[0].body.history,[]);assert(!requests[0].body.study.evidence);
+    assert(!requests[0].body.study.reference);
+    assert(!['circle','voice','listen','viewport','capture'].some(a=>calls.includes(a)));
+    const first=saved.problems[0].events[0];
+    assert.equal(first.assistance,'assisted');assert.equal(first.text,hintBody);
+    assert.equal(first.evidence.crop.revision,revision);assert(!JSON.stringify(saved).includes('base64'));
+    assert(calls.includes('showFollowHint'));
+    await write();await wait(5000);await tick();assert.equal(calls.filter(a=>a==='followCrop').length,1);
+    await wait(16000);await tick();assert.equal(requests.length,1);
+    digest='f';hintBody='';await write();await wait(5000);await tick();
+    assert.equal(requests.length,2);assert.equal(saved.problems[0].events.length,1);
+    digest='1';hintBody='This must be discarded.';
+    let release;hold=new Promise(r=>release=r);
+    await write();await wait(21000);const late=tick();
+    await page.waitForFunction(()=>pageWatch.pending);
+    for(let i=0;i<300 && requests.length<3;i++)await new Promise(r=>setTimeout(r,10));
+    assert.equal(requests.length,3);
+    await write();release();await late;hold=null;
+    assert.equal(saved.problems[0].events.length,1);
+    await event('pageChanged');await wait(21000);await tick();
+    assert.equal(requests.length,3);assert(!await on('agentStrip'));
+    await menu('agent');await tap('followPage');await event('active',false);await event('active',true);
+    await write();await wait(22000);await tick();assert.equal(requests.length,3);
+    await menu('agent');await tap('followPage');await tap('agentStop');
+    await write();await wait(22000);await tick();assert.equal(requests.length,3);
+    await menu('agent');await tap('followPage');await page.reload();await page.locator('#history article').waitFor();
+    await write();await wait(22000);await tick();assert.equal(requests.length,3);
+    assert.deepEqual(errors,[]);
+    console.log('Uncircled writing: hidden chat, pen-up, offline, pause, deduplication, quiet outcome, stale result, page, suspension, stop and reload passed.');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

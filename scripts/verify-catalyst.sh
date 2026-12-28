@@ -8,7 +8,7 @@ sdk=$(cd "$sdk" && pwd -P)
 support="$sdk/System/iOSSupport"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-flags=(-swift-version 5 -target arm64-apple-ios18.0-macabi -sdk "$sdk"
+flags=(-j 6 -swift-version 5 -target arm64-apple-ios18.0-macabi -sdk "$sdk"
   -Fsystem "$support/System/Library/Frameworks" -I "$support/usr/include"
   -L "$support/usr/lib" -L "$support/usr/lib/swift" -module-cache-path "${NOESIS_QA_MODULE_CACHE:-$scratch/cache}")
 # Some CLT installations include two identical system module maps. Mask the
@@ -61,9 +61,12 @@ PYCORE
   "$scratch/check-core"
   exit 0
 fi
-swiftc -typecheck "${flags[@]}" App/*.swift Sources/NoesisCore/*.swift
+if [[ "${NOESIS_QA_DESK:-}" != 1 ]]; then
+  swiftc -typecheck "${flags[@]}" App/*.swift Sources/NoesisCore/*.swift
+fi
 controllers=(App/DraftStore.swift App/InkCodec.swift App/StudyCapture.swift)
 checks=(StudyInkCheck WorkspaceCheck LibraryCheck)
+if [[ "${NOESIS_QA_DESK:-}" == 1 ]]; then checks=(StudyInkCheck WorkspaceCheck); fi
 unset NOESIS_QA_HOSTED NOESIS_LIVE_INVITE NOESIS_MAC_CHECK
 if [[ "${NOESIS_NATIVE_LOOPBACK:-}" == 1 ]]; then
   checks=(TutorLoopCheck)
@@ -108,7 +111,7 @@ PY
       "$bundle/MacOS/$check"
     fi
   elif [[ "$check" == WorkspaceCheck && -n "${NOESIS_QA_SCREENSHOTS:-}" ]]; then
-    for layout in landscape portrait narrow large-type; do
+    for layout in ${NOESIS_QA_LAYOUTS:-landscape portrait narrow large-type}; do
       NOESIS_QA_LAYOUT="$layout" NOESIS_QA_SCREENSHOTS="$NOESIS_QA_SCREENSHOTS/$layout" "$bundle/MacOS/$check"
     done
   else

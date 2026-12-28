@@ -230,7 +230,7 @@ struct TutorConnectionView:View {
                 if connected {
                     Section("Saved on this iPad") {
                         Label(account, systemImage: "checkmark.circle.fill")
-                        Text("In a notebook, open Tutor → + → Proactive tutor. Review ink sharing, circle your work, then start live checks.")
+                        Text("Tap Follow in a notebook and choose Follow my writing. You can close chat and keep writing. Tap Following to stop automatic checks.")
                             .font(.footnote)
                         if account == "OpenRouter" {
                             Link("Manage or revoke access on OpenRouter", destination: URL(string:"https://openrouter.ai/settings/keys")!)

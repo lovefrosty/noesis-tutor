@@ -8,6 +8,7 @@ struct NativeDraft: Codable, Sendable {
     var fingerprint: String
     var pending: Bool
     var originals: [String:PortableStroke]
+    var labels: [PageLabel]? = nil
 }
 struct BoardGeometryRecord: Codable, Sendable {
     var originX: Double, originY: Double, width: Double, height: Double
@@ -45,4 +46,13 @@ final class DraftStore: Sendable {
         let file=url(draft.packet.key)
         try JSONEncoder().encode(draft).write(to:file,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication]);return file
     }
+}
+
+// Coordinates relative to the paper, independent of canvas growth and zoom.
+struct PageLabel: Codable, Sendable, Equatable {
+    var text:String
+    var x:Double, y:Double
+    var color:String
+    var bold=false, italic=false
+    var tutorEvent:String?=nil
 }

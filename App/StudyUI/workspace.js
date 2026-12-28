@@ -2,7 +2,51 @@
 const S=NoesisStudy, P=NoesisTutorPolicy, $=id=>document.getElementById(id);
 const native=(action,params={})=>window.webkit.messageHandlers.study.postMessage({action,...params});
 const observation=new S.Observation();
-let directAccount=false;
+let nativeNotebook=false,directAccount=false, pageWatch=null, nextCheck=0, lastCheckedHash=null;
+function stopWatching(){
+  if(!pageWatch)return;
+  pageWatch=null;
+  native('endFollow').catch(()=>{});
+}
+function mayWatch(watch){
+  return watch===pageWatch && !state.paused && Pilot.allowed() && Pilot.scope() && Pilot.available() &&
+    !request && !selecting && !dictation && !playing && !Pilot.following && !p().draft.trim();
+}
+async function checkPage(watch){
+  if(watch.pending||!mayWatch(watch)||Date.now()<nextCheck)return;
+  watch.pending=true;
+  const tag=Pilot.stamp;
+  let rev;
+  const current=()=>mayWatch(watch)&&tag===Pilot.stamp&&rev===metrics.revision;
+  try{
+    const m=await native('metrics');
+    if(!mayWatch(watch)||m.writing||!m.online||!m.active||m.lastEdit==null||
+       m.revision<=watch.revision||Date.now()-m.lastEdit<4000||Date.now()-m.lastEdit>90000)return;
+    rev=m.revision;
+    if(metrics.revision>rev)return;
+    metrics=m;
+    const t=S.stamp(state,rev);
+    const crop=await native('followCrop',{revision:rev});
+    if(!current()||!crop||crop.revision!==rev)return;
+    watch.revision=rev;
+    if(crop.hash===lastCheckedHash)return;
+    lastCheckedHash=crop.hash;nextCheck=Date.now()+20000;
+    const result=await provider('observe',t,crop,'',{changes:m.changes});
+    if(!current()||result.title!=='Hint available')return;
+    const cue=result.body.replace(/^Possible question: [^\n]{1,160}\?\s*\n+/i,'').trim();
+    if(!cue||cue.length>280||p().events.slice(-8).some(e=>e.kind==='hint'&&e.text===cue))return;
+    const fresh=await native('metrics');
+    if(!current()||!fresh.active||fresh.writing||fresh.revision!==rev||!S.matches(state,t))return;
+    const shown=await native('showFollowHint',{revision:rev,problem:p().id,text:cue});
+    if(!shown||!current())return;
+    put('hint',cue,{origin:'Follow my writing',assistance:'assisted',evidence:result.evidence},t);
+    render();await save();
+  }catch(error){
+    if(!current()||/cancel/i.test(error.message))return;
+    stopAgent();render();status('Following stopped. '+error.message);
+    await native('followError',{message:error.message}).catch(()=>{});
+  }finally{watch.pending=false;}
+}
 let syncing=false,nextSync=0;
 let sourceMessage='Open a synced page through the private library for a live tutor reply.';
 let state, source, request=null, selecting=false, hintText='', metrics={}, active=true, dictation=null, lastSave=Promise.resolve();
@@ -92,6 +136,18 @@ function render(){
       description.textContent=[receipt.policy.skill+' · '+receipt.policy.version,...inputs,receipt.reference?.locator,receipt.model||receipt.origin].filter(Boolean).join(' · ');
       details.append(summary,description);article.append(details);
     }
+    if(nativeNotebook&&speakable(event)&&!event.earlierStep&&event.text.length<=600){
+      const pin=document.createElement('button');
+      pin.className='pin';pin.textContent='Add to page';
+      pin.onclick=async()=>{
+        if(p()!==problem||Pilot.locked())return;
+        try{
+          await native('pinNote',{event:event.id,text:event.text,problem:problem.id});
+          status('Added to your page. Use the text tool to move or edit it.');
+        }catch(e){status(e.message);}
+      };
+      article.append(pin);
+    }
     if(speakable(event))Pilot.offerFigure(article,event);
     history.append(article);
   }
@@ -109,8 +165,12 @@ function render(){
   $('cropCaption').textContent=sent?'Sent with your question':'Selected area · Ask uses the latest ink here.';
   $('observe').disabled=!source;
   const local=LocalAgent.active, observing=!state.paused;
+  $('welcome').hidden=!Pilot.enabled||local||observing||!!problem.events.length||!!problem.attachment||problem.prompt!=='Current homework problem';
+  $('startFollow').hidden=!source;
+  $('followOption').hidden=!source||!!pageWatch||!Pilot.enabled;
+  $('followInfo').textContent='After 4 seconds of quiet, send the problem and a crop around your latest visible writing to '+(directAccount?'OpenRouter and its model provider':'your relay and AI provider')+' at most once every 20 seconds. Charges may apply. Hints appear even with chat closed. This clears the circle. Questions you ask can also share recent chat, study notes and visible page context this session.';
   $('agentStrip').hidden=!(local||observing||hintText);
-  $('agentLabel').textContent=hintText?'':local?'Local prompts on':'Live ink checks on';
+  $('agentLabel').textContent=hintText?'':local?'Local prompts on':pageWatch?'Following your writing':'Live ink checks on';
   $('showCue').hidden=!hintText;
   $('agentStop').hidden=!local&&!observing;
   $('agent').textContent=local||observing?'Proactive tutor · on':'Proactive tutor';
@@ -136,7 +196,7 @@ function render(){
     scroll.scrollTop=scroll.scrollHeight;
     requestAnimationFrame(()=>{if(shownProblem===problem)scroll.scrollTop=scroll.scrollHeight;});
   }
-  native('summary',{pending:!!request,session:state.session,problemID:problem.id,finishedAttempt:!!problem.attemptID,region:problem.attachment?.rect||null,problem:problem.prompt,hint:!!hintText,localAgent:LocalAgent.active,paused:state.paused,observing:!!source&&!!problem.attachment&&(!Pilot.enabled||Pilot.scope()),
+  native('summary',{pending:!!request,session:state.session,problemID:problem.id,finishedAttempt:!!problem.attemptID,region:problem.attachment?.rect||null,problem:problem.prompt,hint:!!hintText,localAgent:LocalAgent.active,paused:state.paused,followingPage:!!pageWatch,observing:!!source&&(!!pageWatch||!!problem.attachment)&&(!Pilot.enabled||Pilot.scope()),
     entries:state.problems.map((v,i)=>({index:i,prompt:v.prompt,topic:v.topic||'',due:v.review?.due||0,completed:v.review?.completed||false,
       events:(v.review&&state.outbox?.some(x=>x[0].card===v.review.id)?'Later review saved here · Recall sync pending.\n\n':'')+v.events.map(e=>(displayKinds[e.kind]||e.kind)+' · '+e.text).join('\n\n')})),index:state.index}).catch(e=>status(e.message));
 }
@@ -281,7 +341,7 @@ async function dispatch(action, suggestion=null){
   if(attachment&&crop && !suggestion)lastSentSelection={problem,attachment,crop};
   request=token;render();status('Working…');
   try{
-    if(observation.pending){observation.reset();await native('cancelRequest');}
+    if(observation.pending||pageWatch?.pending){observation.reset();await native('cancelRequest');}
     if(!valid()||request!==token)return;
     if(action==='check'&&submission?.key!==evidenceKey){
       submission={id:crypto.randomUUID(),key:evidenceKey};
@@ -419,20 +479,21 @@ $('rating').onclick=async e=>{
   await save();render();void flushReviews();
 };
 function stopAgent(){
+  stopWatching();
   if(!state.paused)native('cancelObservation').catch(()=>{});
   LocalAgent.stop();state.paused=true;hintText='';observation.reset();
 }
 $('agentStop').onclick=()=>{stopAgent();render();status('Proactive tutor off.');};
 $('agent').onclick=()=>{
-  Pilot.card('agentCard');
+  Pilot.card('agentCard');$('transient').scrollTop=0;
   const live=Pilot.scope()&&Pilot.available();
   $('agentConsent').hidden=!directAccount||live;
   $('inkAgent').hidden=!live||!p().attachment;
   $('agentCircle').hidden=!live||!!p().attachment;
   $('inkInfo').textContent=live?(p().attachment?
     'Live checks send the problem and changed ink in the circled area to '+(directAccount?'OpenRouter and its model provider':'your relay and AI provider')+' up to once every two minutes. Charges may apply. Keep chat open.':
-    'To enable live checks, circle your work first. Then return here to start.') :
-    directAccount?'Live checks need permission to share ink. Enable sharing and allow this session to circle a step.':source?'Choose + → '+(Pilot.available()?'Sharing settings':'Private tutor')+', enable ink sharing and allow this session.':'For handwriting analysis, choose Connect your AI account on the Notebooks screen.';
+    'For checks limited to a fixed area, circle it first.') :
+    directAccount?'For checks limited to a circle, allow ink sharing first.':source?'Choose + → '+(Pilot.available()?'Sharing settings':'Private tutor')+', enable ink sharing and allow this session.':'For handwriting analysis, choose Connect your AI account on the Notebooks screen.';
 };
 $('agentConsent').onclick=()=>{Pilot.reviewInk();};
 $('agentCircle').onclick=async()=>{
@@ -471,6 +532,7 @@ $('showCue').onclick=()=>openCue().catch(e=>status(e.message));
 async function tick(){
   void flushReviews();
   if(!state||!Pilot.allowed()||request||selecting||dictation||playing||Pilot.following)return;
+  if(pageWatch)return checkPage(pageWatch);
   if(LocalAgent.active){
     const target=p(),current=await native('metrics');
     if(target!==p()||request||!Pilot.allowed()||!LocalAgent.active||dictation||playing||selecting)return;
@@ -498,6 +560,11 @@ window.studyEvent=async function(kind,v){
   if(state&&kind==='talk')return Pilot.talk();
   if(state&&kind==='figureChanged'){Pilot.figureChanged(v);return;}
   if(state&&kind==='pageChanged'){Pilot.changed();return;}
+  if(state&&kind==='followSettings'){$('agent').click();return;}
+  if(state&&kind==='stopFollow'){$('agentStop').click();return;}
+  if(state&&kind==='collapseTutor'&&pageWatch){
+    Pilot.dismiss();Pilot.reset();silence();request=null;dictation=null;selecting=false;render();return;
+  }
   if(state&&kind==='pauseTutor'){Pilot.halt('',false,true);return;}
   if(kind==='visualHelp'){
     if(v.session!==state.session || v.problem!==p().id || v.id!=='closest-point.v1')return;
@@ -664,6 +731,7 @@ $('observe').onclick=()=>{if(Pilot.enabled)return;state.paused=!state.paused;obs
     $('speechVoice').replaceChildren(...config.speech.choices.map(c=>new Option(c.label,c.id)));
     $('speechVoice').value=config.speech.choice;
   }
+  nativeNotebook=config.notebook===true;
   directAccount=config.direct===true;
   if(directAccount){
     $('sharingNote').textContent='OpenRouter and its model provider receive questions, recent turns, study notes and shared attachments. Each request can use credits. Choose Stay local for offline lessons.';

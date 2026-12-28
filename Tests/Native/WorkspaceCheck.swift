@@ -53,13 +53,21 @@ private struct WorkspaceCheckHost:UIViewControllerRepresentable {
                 let c=body["context"] as! [String:Any]
                 precondition(c["page"] as? Int==7 && c["pageImage"] as? String=="")
                 let scope=try JSONSerialization.jsonObject(with:Data((c["text"] as! String).utf8)) as! [String:Any]
+                if body["action"] as? String=="observe" {
+                    precondition((body["history"] as? [Any])?.isEmpty==true)
+                    precondition((c["image"] as? String)?.hasPrefix("data:image/jpeg;base64,")==true)
+                    precondition((c["image"] as? String)?.count ?? 0 > 800)
+                    return ["model":"synthetic","source":["page":7,"documentId":id,"contentHash":c["contentHash"]!],
+                            "result":["title":"Hint available","body":"Check the sign before the 3. What happens when you subtract it from both sides?"]]
+                }
                 let receipt:[String:Any]=["session":scope["session"]!,"problem":scope["problemId"]!,"revision":scope["revision"]!,
                     "version":"2026-12-23.1","skill":"hint","attemptID":scope["attemptID"]!,"turnID":scope["turnID"]!]
                 return ["policy":receipt,"model":"synthetic","source":["page":7,"documentId":id,"contentHash":c["contentHash"]!],
                         "result":["title":"Probe","body":"What did you subtract from each side?","questions":[]]]
             })
+            if ProcessInfo.processInfo.environment["NOESIS_QA_DESK"]=="1" {host.openNotebook={_ in }}
             Task{@MainActor in
-                do {try await Self.run(host,board,packet,directory);try FileManager.default.removeItem(at:directory);print("Native workspace passed: reference page 2, notebook page 3 (remote 7), two-stroke crop, three strokes after pending reply, PDF destination, draft, and zoom preserved across Learn and tutor resize.");exit(0)}
+                do {try await Self.run(host,board,packet,directory);try FileManager.default.removeItem(at:directory);print("Native workspace checks passed.");exit(0)}
                 catch{print("Native workspace failed: "+error.localizedDescription, (error as NSError).userInfo["WKJavaScriptExceptionMessage"] ?? "");exit(1)}
             }
             return qaViewport(host)
@@ -108,6 +116,59 @@ private struct WorkspaceCheckHost:UIViewControllerRepresentable {
             throw StudyError.message("Timed out waiting for "+expression+" · "+status)
         }
         try await until("document.getElementById('problem')?.textContent")
+        if ProcessInfo.processInfo.environment["NOESIS_QA_DESK"]=="1" {
+            let follow=views.compactMap{$0 as? UIButton}.first{$0.accessibilityLabel=="Follow my writing"}!
+            try require(!follow.isHidden,"Missing Follow control")
+            try capture("00-open",host.view)
+            let buttonNames=Set(views.compactMap{($0 as? UIButton)?.accessibilityLabel})
+            try require(views.compactMap{$0 as? UIButton}.contains{$0.accessibilityLabel=="New page" && $0.currentTitle=="New page"},"Missing sidebar text")
+            try require(["Pen","Highlighter","Eraser","Text box","Shapes","Page options","Sidebar","New page"].allSatisfy{buttonNames.contains($0)},"Missing notebook tools. Visible labels "+buttonNames.sorted().joined(separator:", "))
+            _=try await js("await window.studyEvent('problem','Solve 2x + 3 = 11.')")
+            try await until("p().prompt.includes('2x')")
+            follow.sendActions(for:.touchUpInside)
+            try await until("!$('agentCard').hidden")
+            try await Task.sleep(nanoseconds:350_000_000)
+            try capture("01-follow",host.view)
+            _=try await js("$('followPage').click()")
+            try await until("!!pageWatch")
+            ask.sendActions(for:.touchUpInside)
+            try await Task.sleep(nanoseconds:450_000_000)
+            try await until("!!pageWatch")
+            let lines:[[[Double]]]=[
+                [[70,120],[73,112],[88,110],[94,116],[92,125],[70,148],[96,148]],
+                [[107,125],[126,147]],[[126,125],[107,147]],[[151,134],[174,134]],[[163,121],[163,146]],
+                [[198,112],[224,110],[209,128],[222,128],[226,138],[220,149],[203,149],[198,145]],
+                [[248,127],[274,127]],[[248,139],[274,139]],
+                [[300,118],[310,109],[310,148]],[[330,118],[341,109],[341,148]],
+                [[70,200],[73,192],[88,190],[94,196],[92,205],[70,228],[96,228]],
+                [[107,205],[126,227]],[[126,205],[107,227]],[[151,207],[177,207]],[[151,219],[177,219]],
+                [[199,198],[210,189],[210,228]],[[241,190],[231,214],[231,214],[258,214]],[[249,193],[249,228]]
+            ]
+            let strokes=lines.map{line in PortableStroke(tool:"pen",color:"#20304C",width:3,points:line.map{$0+[1]})}
+            canvas.drawing=InkCodec().drawing(strokes,geometry:board.testGeometry)
+            board.canvasViewDrawingDidChange(canvas)
+            try await Task.sleep(nanoseconds:600_000_000)
+            try capture("02-notebook",host.view)
+            try require(try await js("return p().events.length===0") as? Bool==true,"Spoke before a pause")
+            try await Task.sleep(nanoseconds:3_500_000_000)
+            try await until("p().events.some(e=>e.kind==='hint' && e.assistance==='assisted' && !!e.evidence.crop)")
+            try require(try await js("return !p().attachment && !request") as? Bool==true,"Attached a circle")
+            try capture("03-nudge",host.view)
+            ask.sendActions(for:.touchUpInside)
+            try await Task.sleep(nanoseconds:400_000_000)
+            try capture("04-chat",host.view)
+            try require(try await js("return !!pageWatch && !state.paused") as? Bool==true,"Opening chat disabled follow")
+            _=try await js("document.querySelector('button.pin').click()")
+            try await until("$('status').textContent.includes('Added to your page')")
+            try board.checkpointNow()
+            let saved=try DraftStore(directory:directory.appendingPathComponent("drafts")).load(packet.key)
+            try require(saved?.labels?.first?.tutorEvent != nil && board.lastEdit==nil,"Tutor note lost attribution or queued an automatic check")
+            try capture("05-pinned",host.view)
+            follow.sendActions(for:.touchUpInside)
+            try await until("!pageWatch && state.paused")
+            print("Native uncircled ink reached the mock tutor with chat hidden. Hint displayed and stopped.")
+            host.shutdown();return
+        }
         ask.sendActions(for:.touchUpInside)
         try await Task.sleep(nanoseconds:300_000_000)
         try capture("00-blank",host.view)
@@ -441,7 +502,7 @@ private struct WorkspaceCheckHost:UIViewControllerRepresentable {
         try await until("Pilot.locked()")
         try await Task.sleep(nanoseconds:350_000_000)
         try require(panel.isHidden && lab.isHidden && film.isHidden && pdf.isHidden,"Tutor visible during unaided attempt")
-        let denied=try await js("for(const action of ['listen','voice','capture','viewport','visibleReference','request','model','sheet','publicTopic','openDemo','grant']){try{await native(action);return false}catch{}}return true")
+        let denied=try await js("for(const action of ['listen','voice','capture','viewport','visibleReference','request','model','sheet','publicTopic','openDemo','grant','beginFollow','followCrop','showFollowHint']){try{await native(action);return false}catch{}}return true")
         try require(denied as? Bool==true,"An assistance path remained open")
         guard let trial=all(host.view).compactMap({$0 as? PKCanvasView}).first(where:{$0 !== canvas}) else{throw StudyError.message("No fresh writing page")}
         try require(trial.drawing.strokes.isEmpty,"Study ink leaked into evaluation")

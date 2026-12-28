@@ -8,6 +8,14 @@ import UniformTypeIdentifiers
 
 @MainActor final class StudyWorkspace: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, UIDocumentPickerDelegate {
     typealias Transport = @MainActor (_ body:[String:Any], _ tag:[String:Any]) async throws -> [String:Any]
+    var openNotebook:((LocalBook)->Void)?
+    private let sidebar=UIScrollView(), sideRows=UIStackView()
+    private var overlayRequested=false
+    private var sidebarVisible=UserDefaults.standard.object(forKey:"desk.sidebar") as? Bool ?? true
+    private var companion:PencilBoardController?
+    private var notebookTitle:String?
+    private var notebooks:[LocalBook]=[]
+    private var tabsKey:String {"desk.openPages"}
     let board:PencilBoardController
     typealias ReviewSave = @MainActor ([[String:Any]]) async throws -> Void
     private let localTutor:TutorConnection?
@@ -59,6 +67,9 @@ import UniformTypeIdentifiers
     private let placementButton = UIButton(type:.system)
     private var tutorFrame:CGRect?, gestureStart=CGRect.zero, split:CGFloat=0.39
     private var observationClock:Timer?
+    private let followButton=UIButton(type:.system), nudge=UIButton(type:.system)
+    private var followStart:Int?, followSnapshot:(revision:Int, rect:CGRect, hash:String)?
+    private var nextObservation:TimeInterval=0
     private var observingEnabled=false, localPrompts=false, hasCue=false
     private var validRequest=UUID(), studyURL:URL?
     private enum Layout: String {case split, read, paper}
@@ -105,8 +116,9 @@ import UniformTypeIdentifiers
     }
     override func viewDidLoad(){
         super.viewDidLoad()
-        view.backgroundColor = StudyAppearance.royal
-        header.tintColor = StudyAppearance.snow
+        view.backgroundColor = .white
+        header.tintColor = StudyAppearance.graphite
+        configureFollow()
         wordmark.text = "Noesis"
         wordmark.font = UIFont(descriptor: UIFont.preferredFont(forTextStyle: .headline).fontDescriptor.withDesign(.serif) ?? UIFont.preferredFont(forTextStyle: .headline).fontDescriptor, size: 0)
         wordmark.textColor = StudyAppearance.snow
@@ -116,8 +128,8 @@ import UniformTypeIdentifiers
         tabs.setTitleTextAttributes([.foregroundColor: StudyAppearance.snow], for: .normal)
         tabs.setTitleTextAttributes([.foregroundColor: StudyAppearance.deep], for: .selected)
         ask.configuration = .filled()
-        ask.configuration?.baseBackgroundColor = StudyAppearance.silver
-        ask.configuration?.baseForegroundColor = StudyAppearance.deep
+        ask.configuration?.baseBackgroundColor = StudyAppearance.soft
+        ask.configuration?.baseForegroundColor = StudyAppearance.blue
         ask.configuration?.cornerStyle = .capsule
         ask.configuration?.image = UIImage(systemName: "bubble.left")
         ask.configuration?.imagePadding = 0
@@ -156,7 +168,7 @@ import UniformTypeIdentifiers
         referencePlaceholder.text = "Open a handout to read beside your notes."
         referencePlaceholder.numberOfLines = 0
         referencePlaceholder.textAlignment = .center
-        referencePlaceholder.textColor = StudyAppearance.silver
+        referencePlaceholder.textColor = StudyAppearance.graphite
         referencePlaceholder.font = .preferredFont(forTextStyle:.body)
         referencePlaceholder.adjustsFontForContentSizeCategory = true
         view.addSubview(referencePlaceholder)
@@ -164,27 +176,27 @@ import UniformTypeIdentifiers
         learn.textContainerInset=UIEdgeInsets(top:12,left:10,bottom:12,right:10)
         view.addSubview(learnActions);learnActions.showsMenuAsPrimaryAction=true
         addChild(nav);view.addSubview(nav.view);nav.didMove(toParent:self)
-        reference.backgroundColor = StudyAppearance.royal
+        reference.backgroundColor = StudyAppearance.snow
         learn.backgroundColor = StudyAppearance.paper
         learn.textColor = StudyAppearance.deep
-        learnActions.tintColor = StudyAppearance.snow
-        learnActions.backgroundColor = StudyAppearance.raised
-        divider.backgroundColor = StudyAppearance.deep
+        learnActions.tintColor = StudyAppearance.graphite
+        learnActions.backgroundColor = StudyAppearance.snow
+        divider.backgroundColor = StudyAppearance.snow
         dividerHandle.backgroundColor = StudyAppearance.silver
         dividerHandle.layer.cornerRadius = 1.5
         dividerHandle.isUserInteractionEnabled = false
         divider.addSubview(dividerHandle)
         view.addSubview(divider)
         divider.addGestureRecognizer(UIPanGestureRecognizer(target:self,action:#selector(adjustSplit)))
-        panel.backgroundColor = StudyAppearance.royal;panel.tintColor = StudyAppearance.snow;titleBar.backgroundColor = StudyAppearance.deep;panel.layer.cornerRadius=14;panel.clipsToBounds=true
-        panel.layer.borderWidth=1;panel.layer.borderColor=StudyAppearance.edge.cgColor;view.addSubview(panel)
+        panel.backgroundColor = .white;panel.tintColor = StudyAppearance.blue;titleBar.backgroundColor = .white;panel.layer.cornerRadius=14;panel.clipsToBounds=true
+        panel.layer.borderWidth=1;panel.layer.borderColor=StudyAppearance.rule.cgColor;view.addSubview(panel)
         let config=WKWebViewConfiguration();config.websiteDataStore = .nonPersistent()
         config.userContentController.addScriptMessageHandler(self,contentWorld:.page,name:"study")
         tutor=WKWebView(frame:.zero,configuration:config);tutor.navigationDelegate=self;tutor.isOpaque=false
-        tutor.overrideUserInterfaceStyle = .dark
+        tutor.overrideUserInterfaceStyle = .light
         tutor.accessibilityIdentifier = "study-tutor"
         panel.addSubview(tutor);panel.addSubview(titleBar);panel.addSubview(grip)
-        heading.textColor=StudyAppearance.snow;heading.text="Tutor";heading.adjustsFontForContentSizeCategory=true;heading.font = .preferredFont(forTextStyle:.headline);heading.frame=CGRect(x:12,y:0,width:85,height:44);titleBar.addSubview(heading)
+        heading.textColor=StudyAppearance.graphite;heading.text="Tutor";heading.adjustsFontForContentSizeCategory=true;heading.font = .preferredFont(forTextStyle:.headline);heading.frame=CGRect(x:12,y:0,width:85,height:44);titleBar.addSubview(heading)
         let close=button("Close"){[weak self] in self?.setOpen(false)};close.accessibilityLabel="Close tutor";close.setTitle(nil,for:.normal);close.setImage(UIImage(systemName:"xmark"),for:.normal);close.sizeToFit();close.frame=CGRect(x:0,y:0,width:64,height:44);close.autoresizingMask=[.flexibleLeftMargin];titleBar.addSubview(close)
         placementButton.accessibilityIdentifier="tutor-placement"
         placementButton.addAction(UIAction { [weak self] _ in
@@ -232,6 +244,7 @@ import UniformTypeIdentifiers
         visualBar.isHidden=true
         board.flushStudyBeforeClose = {[weak self] in
             guard let self else{return}
+            guard self.closeCompanion() else {throw NotebookError.invalidPage}
             if self.loaded {
                 _ = try await self.tutor.callAsyncJavaScript("return await window.studyEvent('flush',true)",arguments:[:],in:nil,contentWorld:.page)
             }
@@ -245,12 +258,13 @@ import UniformTypeIdentifiers
         newSample = showingExampleReference && !FileManager.default.fileExists(atPath:folder.appendingPathComponent("session.json").path)
         reference.document=savedDocument ?? (showingExampleReference ? Self.examplePDF() : nil)
         setupPilot()
+        if openNotebook != nil && evaluation == nil {setupNotebook()}
         changeTab()
-        network.pathUpdateHandler={ [weak self] path in Task { @MainActor in self?.online=path.status == .satisfied } }
-        observationClock=Timer.scheduledTimer(withTimeInterval:5,repeats:true){[weak self] _ in
+        network.pathUpdateHandler={ [weak self] path in Task { @MainActor in self?.online=path.status == .satisfied;self?.updateTutorButton() } }
+        observationClock=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in
             Task { @MainActor in
                 guard let self,self.view.window != nil,self.sessionOpen,UIApplication.shared.applicationState == .active else{return}
-                self.event("tick",true)
+                if self.followStart != nil || self.localPrompts || self.observingEnabled || self.open {self.event("tick",true)}
             }
         }
         network.start(queue:DispatchQueue(label:"app.noesis.reachability"))
@@ -323,14 +337,29 @@ import UniformTypeIdentifiers
         wordmark.isHidden=true;problemLabel.isHidden=true;tabs.isHidden=true
         toolsButton.isHidden=evaluation != nil;ask.isHidden=evaluation != nil
         hint.isHidden = !hasCue || evaluation != nil
+        followButton.isHidden=evaluation != nil || source==nil
+        let followWidth:CGFloat=followButton.isHidden ? 0 : compact ? 46 : 126
         let extra:CGFloat = hint.isHidden ? 0:54
+        followButton.frame=CGRect(x:area.maxX-112-extra-followWidth,y:area.minY+4,width:followWidth,height:40)
         header.spacing = area.width < 540 ? 4 : 10
         dividerHandle.frame = CGRect(x: 3.5, y: max(0, height * 0.44), width: 3, height: 32)
         header.frame=CGRect(x:area.maxX-106-extra,y:area.minY,width:100+extra,height:48)
-        rail.frame=CGRect(x:area.minX+6,y:area.minY,width:max(1,area.width-(evaluation==nil ? 116+extra:12)),height:48)
+        rail.frame=CGRect(x:area.minX+6,y:area.minY,width:max(1,area.width-(evaluation==nil ? 116+extra+followWidth:12)),height:48)
         bar.frame=CGRect(origin:.zero,size:CGSize(width:bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width,height:46))
         rail.contentSize=bar.frame.size
-        let content = CGRect(x:area.minX,y:top,width:area.width,height:height)
+        let wide=area.width >= (open && !floating ? 1180 : 900) && layout == .paper && companion==nil
+        let showSidebar=sidebarVisible && openNotebook != nil && evaluation==nil && (wide || overlayRequested && !open)
+        let sidebarWidth:CGFloat=showSidebar ? min(226,area.width*0.55):0
+        sidebar.isHidden = !showSidebar
+        sidebar.frame=CGRect(x:area.minX,y:top,width:sidebarWidth,height:height)
+        if showSidebar {
+            let rowWidth=max(1,sidebarWidth-24)
+            let rowHeight=sideRows.systemLayoutSizeFitting(CGSize(width:rowWidth,height:0),withHorizontalFittingPriority:.required,verticalFittingPriority:.fittingSizeLevel).height
+            sideRows.frame=CGRect(x:12,y:12,width:rowWidth,height:rowHeight)
+            sidebar.contentSize=CGSize(width:sidebarWidth,height:rowHeight+24)
+        }
+        let inset=wide ? sidebarWidth:0
+        let content = CGRect(x:area.minX+inset,y:top,width:area.width-inset,height:height)
         var writing = content
         var dock: CGRect?
         if open && !floating {
@@ -342,14 +371,19 @@ import UniformTypeIdentifiers
                 (dock,writing) = content.divided(atDistance:height,from:.maxYEdge)
             }
         }
+        if let companion {
+            let (other,main)=writing.divided(atDistance:floor(writing.width/2),from:.minXEdge)
+            companion.view.frame=other.insetBy(dx:3,dy:0)
+            writing=main
+        }
         let paperOnly = layout == .paper
         let readOnly = layout == .read
         let width=readOnly ? writing.width : floor(writing.width*split),left=CGRect(x:writing.minX,y:top+44,width:width,height:max(1,writing.height-44))
         resizeReference(to:left)
         referencePlaceholder.frame=left.insetBy(dx:min(16,left.width/8),dy:0)
         if !initialPDFPosition && left.width>0 {initialPDFPosition=true;restoreReference()}
-        learn.frame=left;learnActions.frame=CGRect(x:area.minX,y:top,width:width,height:44)
-        divider.frame=CGRect(x:area.minX+width,y:top,width:10,height:writing.height)
+        learn.frame=left;learnActions.frame=CGRect(x:writing.minX,y:top,width:width,height:44)
+        divider.frame=CGRect(x:writing.minX+width,y:top,width:10,height:writing.height)
         preview?.view.frame=left
         modelView?.frame=left;lectureView?.frame=left
         nav.view.isHidden=readOnly
@@ -360,6 +394,11 @@ import UniformTypeIdentifiers
             let promptHeight=min(160,writing.height*0.28)
             let (question,paper)=writing.divided(atDistance:stacked ? promptHeight : min(360,writing.width*0.34),from:stacked ? .minYEdge:.minXEdge)
             examPrompt.frame=question;nav.view.frame=paper
+        }
+        if !nudge.isHidden {
+            let w=min(440,max(1,nav.view.frame.width-28))
+            let h=min(156,max(54,nudge.sizeThatFits(CGSize(width:w,height:156)).height))
+            nudge.frame=CGRect(x:nav.view.frame.midX-w/2,y:nav.view.frame.maxY-h-16,width:w,height:h)
         }
         updateSurfaces(paperOnly)
         let animatePanel = animateNextPanelLayout
@@ -459,16 +498,92 @@ import UniformTypeIdentifiers
         if resize {f.size.width+=d.x;f.size.height+=d.y}else{f.origin.x+=d.x;f.origin.y+=d.y}
         tutorFrame=f;layoutPanel()
     }
+    private func configureFollow() {
+        followButton.configuration = .tinted()
+        followButton.configuration?.cornerStyle = .capsule
+        followButton.configuration?.imagePadding = 6
+        followButton.configuration?.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize:14)
+        followButton.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var result=incoming
+            result.font = .systemFont(ofSize:14,weight:.semibold)
+            return result
+        }
+        followButton.addAction(UIAction { [weak self] _ in
+            guard let self else{return}
+            if self.followStart != nil {
+                self.stopFollow()
+                self.event("stopFollow",true)
+            } else {
+                self.setOpen(true)
+                self.event("followSettings",true)
+            }
+        },for:.touchUpInside)
+        view.addSubview(followButton)
+        nudge.configuration = .filled()
+        nudge.configuration?.baseForegroundColor=UIColor(hex:"#264097")
+        nudge.configuration?.baseBackgroundColor=UIColor(hex:"#EDF2FF")
+        nudge.configuration?.image=UIImage(systemName:"sparkles")
+        nudge.configuration?.imagePadding=10
+        nudge.configuration?.background.cornerRadius=16
+        nudge.configuration?.contentInsets=NSDirectionalEdgeInsets(top:13,leading:16,bottom:13,trailing:16)
+        nudge.configuration?.titleLineBreakMode = .byWordWrapping
+        nudge.contentHorizontalAlignment = .leading
+        nudge.layer.shadowColor=UIColor.black.cgColor
+        nudge.layer.shadowOpacity=0.09;nudge.layer.shadowRadius=10
+        nudge.isHidden=true
+        nudge.addAction(UIAction{[weak self] _ in self?.nudge.isHidden=true;self?.setOpen(true)},for:.touchUpInside)
+        view.addSubview(nudge)
+    }
+    private func stopFollow() {
+        if observationInFlight {invalidate()}
+        followStart=nil;followSnapshot=nil;nudge.isHidden=true
+        observingEnabled=false;updateTutorButton()
+    }
+    private func canFollow(_ revision:Int)->Bool {
+        guard let start=followStart, revision>start, revision==board.inkRevision,
+              let edited=board.lastEdit,Date().timeIntervalSince(edited)>=4,
+              !board.busy,!board.hasConflict,!board.finishing,!nav.view.isHidden,view.window != nil,
+              sessionOpen,foreground,online,consent,shareViewport,observingEnabled,
+              evaluation==nil,presentedViewController==nil,UIApplication.shared.applicationState == .active
+        else{return false}
+        return true
+    }
+    private func followCrop(_ revision:Int) async throws -> Any {
+        guard canFollow(revision), !capturing, !observationInFlight,
+              ProcessInfo.processInfo.systemUptime >= nextObservation,
+              let area=board.visibleStep else{return NSNull()}
+        capturing=true;defer{capturing=false}
+        let crop:StudyCrop?=try await withCheckedThrowingContinuation { c in
+            board.capture(area){c.resume(with:$0)}
+        }
+        guard let crop,canFollow(revision),area==board.visibleStep else{return NSNull()}
+        let object=crop.object
+        guard let hash=object["hash"] as? String else{return NSNull()}
+        followSnapshot=(revision,area,hash)
+        return object
+    }
+    private func presentNudge(_ text:String) {
+        nudge.configuration?.title=text
+        nudge.isHidden=false;view.bringSubviewToFront(nudge);view.setNeedsLayout()
+        UIAccessibility.post(notification:.announcement,argument:text)
+    }
     private func updateTutorButton() {
+        let watching=followStart != nil
+        followButton.configuration?.baseForegroundColor=watching ? UIColor(hex:"#117353"):UIColor(hex:"#3659CF")
+        followButton.configuration?.image=UIImage(systemName:watching ? "pause.circle.fill":"sparkles")
+        followButton.configuration?.title=compactHeader == true ? nil : watching ? (online ? "Following":"Offline"):"Follow"
+        followButton.accessibilityLabel=watching ? "Stop following my writing":"Follow my writing"
+        followButton.accessibilityValue=watching ? (online ? "On":"Offline"):nil
         let observing = observingEnabled && online
         ask.configuration?.title=nil
         ask.accessibilityLabel = open ? "Close tutor" : "Open tutor"
         ask.accessibilityValue = observing ? "Live ink checks on" : (localPrompts ? "Local prompts on" : nil)
-        ask.configuration?.image = UIImage(systemName: observing ? "waveform.bubble" : (open ? "bubble.left.fill" : "bubble.left"))
+        ask.configuration?.image = UIImage(systemName: open ? "bubble.left.fill" : "bubble.left")
     }
     private func setOpen(_ value:Bool){
         guard open != value, !value || evaluation == nil else{return}
         let wasHidden = panel.isHidden
+        if value {nudge.isHidden=true;hideOverlay()}
         open=value;updateTutorButton();panel.isHidden=false
         panel.isUserInteractionEnabled=value
         view.setNeedsLayout();view.layoutIfNeeded()
@@ -484,7 +599,11 @@ import UniformTypeIdentifiers
         }
         if !value {
             tutor.endEditing(true)
-            stopVoice(); invalidate();event("pauseTutor",true)
+            stopVoice();board.cancelCircle()
+            if followStart != nil {
+                if !observationInFlight {invalidate()}
+                event("collapseTutor",true)
+            } else {invalidate();event("pauseTutor",true)}
             if visual != .hidden { demoView.pauseAllMediaPlayback() }
         }
         UIView.animate(withDuration:UIAccessibility.isReduceMotionEnabled ? 0:0.18,delay:0,options:[.beginFromCurrentState,.allowUserInteraction,.curveEaseOut],animations:{
@@ -535,6 +654,7 @@ import UniformTypeIdentifiers
             }
         })
         toolsButton.menu = UIMenu(children:[
+            board.paperMenu { [weak self] in self?.refreshTools() },
             UIAction(title:"Files",image:UIImage(systemName:"doc")){[weak self] _ in
                 self?.tabs.selectedSegmentIndex=0;self?.chooseLayout(.split);self?.changeTab()
             },
@@ -551,6 +671,32 @@ import UniformTypeIdentifiers
         refreshTools()
         changeTab()
         event("tools", tutorTools)
+    }
+    private var lastSearch = ""
+    private func searchReference() {
+        guard let doc = reference.document else { return }
+        let alert = UIAlertController(title: "Find in document", message: nil, preferredStyle: .alert)
+        alert.addTextField { [weak self] field in
+            field.text = self?.lastSearch
+            field.placeholder = "Word or phrase"
+            field.clearButtonMode = .always
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Find next", style: .default) { [weak self, weak alert] _ in
+            guard let self, self.reference.document === doc,
+                  let term = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !term.isEmpty else { return }
+            let previous = self.lastSearch == term ? self.reference.currentSelection : nil
+            self.lastSearch = term
+            guard let match = doc.findString(term, fromSelection: previous, withOptions: [.caseInsensitive])
+                    ?? doc.findString(term, fromSelection: nil, withOptions: [.caseInsensitive]) else {
+                self.board.showError("No matching text found.")
+                return
+            }
+            self.reference.setCurrentSelection(match, animate: true)
+            self.reference.go(to: match)
+        })
+        present(alert, animated: true)
     }
     @objc private func changeTab(){
         let reading = tabs.selectedSegmentIndex == 0
@@ -571,11 +717,15 @@ import UniformTypeIdentifiers
             if preview==nil && modelName==nil, let page=reference.currentPage, let doc=reference.document {
                 let n=doc.index(for:page)
                 referenceActions += [
+                    UIAction(title:"Find in document",image:UIImage(systemName:"magnifyingglass")){[weak self] _ in self?.searchReference()},
                     UIAction(title:"Fit page",image:UIImage(systemName:"arrow.up.left.and.arrow.down.right")){[weak self] _ in self?.reference.autoScales=true},
                     UIAction(title:"Previous page",attributes:n<=0 ? [.disabled]:[]){[weak self] _ in self?.reference.goToPreviousPage(nil)},
                     UIAction(title:"Next page",attributes:n+1>=doc.pageCount ? [.disabled]:[]){[weak self] _ in self?.reference.goToNextPage(nil)},
                     UIAction(title:"Note on page "+String(n+1),image:UIImage(systemName:"note.text")){[weak self] _ in self?.annotate(n)}
                 ]
+            }
+            if openNotebook != nil,modelName==nil,(preview != nil || reference.currentPage != nil) {
+                referenceActions.insert(UIAction(title:"Mark up this page",image:UIImage(systemName:"pencil.tip")){[weak self] _ in self?.markUpReference()},at:0)
             }
             if showingExampleReference && packet.key == LocalBook.pad.id {
                 referenceActions.append(UIAction(title:"Closest-point practice",image:UIImage(systemName:"angle")){[weak self] _ in
@@ -704,7 +854,7 @@ import UniformTypeIdentifiers
            value==AVAudioSession.InterruptionType.began.rawValue { stopVoice() }
     }
     @objc private func inactive(){
-        foreground=false;pendingRefresh?.cancel();demoView?.pauseAllMediaPlayback()
+        stopFollow();foreground=false;pendingRefresh?.cancel();demoView?.pauseAllMediaPlayback()
         modelView?.evaluateJavaScript("window.pauseLab?.()")
         pauseLecture()
 
@@ -818,7 +968,38 @@ import UniformTypeIdentifiers
             throw StudyError.message("Tutor disabled during an unaided attempt.")
         }
         switch action {
+        case "pinNote":
+            guard openNotebook != nil,open,foreground,sessionOpen,!nav.view.isHidden,
+                  a["problem"] as? String==activeProblem,let text=a["text"] as? String,
+                  !text.isEmpty,text.count<=600,let id=a["event"] as? String,
+                  UUID(uuidString:id) != nil else{throw StudyError.message("Open your writing page first.")}
+            try board.pinTutorNote(text,event:id)
+            return true
+        case "beginFollow":
+            guard source != nil,open,foreground,sessionOpen,view.window != nil, presentedViewController==nil,
+                  UIApplication.shared.applicationState == .active, !board.hasConflict,
+                  !activeProblem.isEmpty, a["problem"] as? String==activeProblem,
+                  a["session"] as? String==activeSession else{throw CancellationError()}
+            invalidate()
+            if layout == .read {chooseLayout(.split)}
+            consent=true;shareViewport=true;selectedRegion=nil
+            followStart=board.inkRevision;followSnapshot=nil;observingEnabled=true
+            updateTutorButton();return board.inkRevision
+        case "endFollow":stopFollow();return true
+        case "followCrop":
+            guard let revision=a["revision"] as? Int else{return NSNull()}
+            return try await followCrop(revision)
+        case "showFollowHint":
+            guard let rev=a["revision"] as? Int,canFollow(rev),followSnapshot?.revision==rev,
+                  followSnapshot?.rect==board.visibleStep,a["problem"] as? String==activeProblem,
+                  let text=a["text"] as? String,!text.isEmpty,text.count<=280 else{return false}
+            if !open || visual != .hidden {presentNudge(text)}
+            return true
+        case "followError":
+            if !open && foreground {presentNudge("Following stopped. Open Tutor for details.")}
+            return true
         case "grant":
+            stopFollow()
             invalidate();voice.stop()
             consent=a["enabled"] as? Bool == true
             shareViewport=consent && a["viewport"] as? Bool == true
@@ -840,8 +1021,8 @@ import UniformTypeIdentifiers
         case "load":
             let state:Any=FileManager.default.fileExists(atPath:stateFile.path) ? try JSONSerialization.jsonObject(with:Data(contentsOf:stateFile)):NSNull()
             let message=send != nil && source==nil ? "This library build has no confirmed tutor page number for this page. For the live tutor, open page 1 of a synced notebook." : "For live replies, open Library actions in the library and choose Tutor connection."
-            loaded=true;consent=false;shareViewport=false
-            return ["pilot":true,"direct":localTutor?.direct == true,"catalog":Self.catalog,"evaluation":evaluation as Any? ?? NSNull(),"initialReviewProblemID":initialReviewProblemID as Any? ?? NSNull(),"tools":tutorTools,"speech":voice.settings,"sourceMessage":message,"state":state,"key":packet.key,"sample":showingExampleReference ? "projection" as Any : false as Any,"source":source as Any? ?? NSNull()]
+            stopFollow();loaded=true;consent=false;shareViewport=false
+            return ["pilot":true,"notebook":openNotebook != nil,"direct":localTutor?.direct == true,"catalog":Self.catalog,"evaluation":evaluation as Any? ?? NSNull(),"initialReviewProblemID":initialReviewProblemID as Any? ?? NSNull(),"tools":tutorTools,"speech":voice.settings,"sourceMessage":message,"state":state,"key":packet.key,"sample":showingExampleReference && openNotebook==nil ? "projection" as Any : false as Any,"source":source as Any? ?? NSNull()]
         case "save":
             guard let text=a["snapshot"] as? String else{throw NotebookError.invalidPage}
             try await withCheckedThrowingContinuation { (c:CheckedContinuation<Void,Error>) in disk.async{
@@ -850,12 +1031,12 @@ import UniformTypeIdentifiers
             }};return true
         case "metrics":
             return ["active":sessionOpen && view.window != nil && UIApplication.shared.applicationState == .active && presentedViewController==nil && !board.hasConflict,
-                    "online":online,"writing":board.usingTool,"revision":board.inkRevision,"lastEdit":board.lastEdit.map{$0.timeIntervalSince1970*1000} as Any? ?? NSNull(),"changes":board.toolEnds] as [String:Any]
+                    "online":online,"writing":board.busy,"revision":board.inkRevision,"lastEdit":board.lastEdit.map{$0.timeIntervalSince1970*1000} as Any? ?? NSNull(),"changes":board.toolEnds] as [String:Any]
         case "summary":
             summary=a["entries"] as? [[String:Any]] ?? [];selected=a["index"] as? Int ?? 0
             let next=a["problemID"] as? String ?? ""
             if next != activeProblem {
-                showVisual(.hidden);invalidate();selectedRegion=nil;activeProblem=next
+                stopFollow();showVisual(.hidden);invalidate();selectedRegion=nil;activeProblem=next
                 // After an attempt the visible study board belongs to the
                 // previous question. Wait for new ink or an explicit selection.
                 restoredInkRevision=a["finishedAttempt"] as? Bool == true ? board.inkRevision:nil
@@ -871,7 +1052,8 @@ import UniformTypeIdentifiers
             hasCue=a["hint"] as? Bool == true
             view.setNeedsLayout()
             heading.text="Tutor"
-            observingEnabled=consent && shareViewport && a["observing"] as? Bool == true && a["paused"] as? Bool != true
+            observingEnabled=consent && shareViewport && a["observing"] as? Bool == true && a["paused"] as? Bool != true &&
+                (a["followingPage"] as? Bool == true ? followStart != nil : selectedRegion != nil)
             updateTutorButton();changeTab();return true
         case "readReferenceSelection":
             guard let selection=reference.currentSelection, let text=selection.string?.trimmingCharacters(in:.whitespacesAndNewlines),
@@ -905,10 +1087,26 @@ import UniformTypeIdentifiers
                   let image=context["image"] as? String,image.utf8.count<270000 else{throw StudyError.message("Choose a synced library page.")}
             let observing=a["observation"] as? Bool == true
             if shareViewport && !observing && t["revision"] as? Int != board.inkRevision { throw CancellationError() }
+            let automatic=observing && followStart != nil
             func validObservation()->Bool {
-                !observing || (open && shareViewport && observingEnabled && online && sessionOpen && UIApplication.shared.applicationState == .active && presentedViewController==nil && selectedRegion != nil && Self.rect(context["rect"])==selectedRegion && t["revision"] as? Int==board.inkRevision)
+                if !observing {return true}
+                if automatic {
+                    guard let snapshot=followSnapshot,canFollow(snapshot.revision),
+                          snapshot.revision==t["revision"] as? Int,snapshot.rect==board.visibleStep,
+                          snapshot.rect==Self.rect(context["rect"]),snapshot.hash==context["contentHash"] as? String
+                    else{return false}
+                    return true
+                }
+                return open && shareViewport && observingEnabled && online && sessionOpen && UIApplication.shared.applicationState == .active && presentedViewController==nil && selectedRegion != nil && Self.rect(context["rect"])==selectedRegion && t["revision"] as? Int==board.inkRevision
             }
-            guard validObservation(), evaluation == nil, observing == (body["action"] as? String == "observe") else{throw CancellationError()}
+            guard validObservation(),evaluation==nil,observing == (body["action"] as? String == "observe") else{throw CancellationError()}
+            if automatic {
+                guard !observationInFlight,ProcessInfo.processInfo.systemUptime>=nextObservation,
+                      let bytes=Data(base64Encoded:String(image.dropFirst("data:image/jpeg;base64,".count))),
+                      SHA256.hash(data:bytes).map({String(format:"%02x",$0)}).joined()==followSnapshot?.hash
+                else{throw CancellationError()}
+                nextObservation=ProcessInfo.processInfo.systemUptime+20
+            }
             let id=UUID();validRequest=id;observationInFlight=observing
             defer{if validRequest==id{observationInFlight=false}}
             let result:[String:Any]
@@ -992,7 +1190,7 @@ import UniformTypeIdentifiers
 extension StudyWorkspace {
     private func setupPilot(){
         rail.showsHorizontalScrollIndicator=false;rail.delaysContentTouches=false
-        rail.backgroundColor=StudyAppearance.royal
+        rail.backgroundColor = .white
         bar.spacing=4;bar.alignment = .center
         rail.addSubview(bar);view.insertSubview(rail,belowSubview:panel)
         examPrompt.isEditable=false;examPrompt.isSelectable=false
@@ -1015,6 +1213,7 @@ extension StudyWorkspace {
         if reference.document==nil && preview==nil {layout = .paper}
         board.changed={ [weak self] revision in
             guard let self,self.evaluation==nil,self.foreground else{return}
+            self.nudge.isHidden=true;self.followSnapshot=nil
             if self.hasCue {self.hasCue=false;self.view.setNeedsLayout()}
             if !self.shareViewport {
                 if self.localPrompts {self.event("revision",revision)}
@@ -1041,17 +1240,19 @@ extension StudyWorkspace {
         rebuildRail()
     }
     private func tab(_ title:String,_ icon:String,selected:Bool=false,run:@escaping()->Void) {
-        let named=evaluation != nil || !["Write","Read","Split","Video lessons"].contains(title)
+        let named=evaluation != nil || !["Write","Read","Split","Video lessons","Sidebar","Close tab"].contains(title)
         let item=button(named ? title : "",run)
         item.accessibilityIdentifier="rail-"+title
         var style=UIButton.Configuration.plain()
         style.title=named ? title:nil;style.image=UIImage(systemName:icon);style.imagePadding=named ? 6:0
-        style.baseForegroundColor=selected ? StudyAppearance.deep:StudyAppearance.silver
-        style.background.backgroundColor=selected ? StudyAppearance.silver:.clear
+        style.baseForegroundColor=selected ? StudyAppearance.blue:StudyAppearance.graphite
+        style.background.backgroundColor=selected ? StudyAppearance.soft:.clear
         style.background.cornerRadius=10
         style.contentInsets=NSDirectionalEdgeInsets(top:4,leading:12,bottom:4,trailing:12)
         item.configuration=style
-        let fit=min(205,max(44,item.intrinsicContentSize.width))
+        item.configuration?.titleLineBreakMode = .byTruncatingTail
+        let limit:CGFloat=view.bounds.width<540 ? 120:205
+        let fit=min(limit,max(44,item.intrinsicContentSize.width))
         item.widthAnchor.constraint(equalToConstant:fit).isActive=true
         item.accessibilityLabel=title;item.toolTip=title
         if selected {item.accessibilityTraits.insert(.selected)}
@@ -1065,15 +1266,16 @@ extension StudyWorkspace {
             tab("End & get help","lock.open"){[weak self] in self?.endExam(help:true)}
             view.setNeedsLayout();return
         }
+        if openNotebook != nil { notebookTabs() }
         tab("Write","pencil",selected:layout == .paper){[weak self] in self?.chooseLayout(.paper)}
         tab("Split","rectangle.split.2x1",selected:layout == .split){[weak self] in self?.chooseLayout(.split)}
         tab("Read","doc.text",selected:layout == .read){[weak self] in self?.chooseLayout(.read)}
         let add=button(""){[weak self] in self?.choosePDF()}
-        add.accessibilityLabel="Upload file";add.tintColor=StudyAppearance.silver
+        add.accessibilityLabel="Upload file";add.tintColor=StudyAppearance.blue
         add.setImage(UIImage(systemName:"plus"),for:.normal)
         add.widthAnchor.constraint(equalToConstant:44).isActive=true
         add.heightAnchor.constraint(equalToConstant:44).isActive=true
-        bar.addArrangedSubview(add)
+        if openNotebook==nil {bar.addArrangedSubview(add)}
         if lectureURL != nil {
             tab("Video lessons","play.rectangle",selected:modelName=="lecture"){[weak self] in self?.toggleLecture()}
         }
@@ -1098,6 +1300,8 @@ extension StudyWorkspace {
     }
     private func chooseLayout(_ choice:Layout){
         guard evaluation==nil else{return}
+        if choice != .paper {guard closeCompanion() else{return};hideOverlay()}
+        if choice == .read && followStart != nil {stopFollow();event("stopFollow",true)}
         let wasHidden=layout == .read
         layout=choice
         if choice == .read || wasHidden {board.showPaper(choice != .read)}
@@ -1205,6 +1409,7 @@ extension StudyWorkspace {
               let url=studyURL?.deletingLastPathComponent().appendingPathComponent("Lab/index.html") else{throw NotebookError.invalidPage}
         // The composer has already stopped obsolete playback and will
         // return to listening after this learner-initiated command.
+        if followStart != nil {stopFollow();event("stopFollow",true)}
         invalidate();lastRevision = -1;voice.stop()
         if modelView==nil {
             let config=WKWebViewConfiguration();config.websiteDataStore = .nonPersistent()
@@ -1229,11 +1434,11 @@ extension StudyWorkspace {
 // MARK: - Frozen, learner-controlled context
 extension StudyWorkspace {
     private func contextChanged(){
-        invalidate();lastRevision = -1
+        stopFollow();invalidate();lastRevision = -1
         if loaded {voice.stop();if !presentingNewSheet {event("pageChanged",true)}}
     }
     @objc private func pageChanged(){
-        guard let doc=reference.document,let page=reference.currentPage else{return}
+        guard !reference.isHidden,layout != .paper,let doc=reference.document,let page=reference.currentPage else{return}
         let n=doc.index(for:page)
         if lastVisiblePage != n {
             lastVisiblePage=n;contextChanged();changeTab()
@@ -1305,7 +1510,8 @@ extension StudyWorkspace {
         let writing=try PencilBoardController(packet:page,commit:nil,localPaper:true,
                     draftDirectory:folder.appendingPathComponent("Attempts"),close:{})
         try JSONSerialization.data(withJSONObject:attempt).write(to:examFile,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
-        evaluation=attempt;examBoard=writing;layout = .split
+        guard closeCompanion() else{throw NotebookError.invalidPage}
+        stopFollow();evaluation=attempt;examBoard=writing;layout = .split
         invalidate();pendingRefresh?.cancel();voice.stop();board.cancelCircle()
         observingEnabled=false;selectedRegion=nil
         showVisual(.hidden);setOpen(false);panel.isHidden=true
@@ -1341,6 +1547,7 @@ extension StudyWorkspace {
                 try FileManager.default.removeItem(at:examFile)
                 exam.showPaper(false);evaluation=nil;examBoard=nil
                 nav.setViewControllers([board],animated:false);board.showPaper(true);header.isHidden=false
+                if openNotebook != nil && sidebar.superview==nil {setupNotebook()}
                 try displayReference(file);if help {setOpen(true)}
             }catch{
                 #if NOESIS_UI_QA
@@ -1374,5 +1581,221 @@ extension StudyWorkspace {
         let url=args["search"] as? Bool == true ? search?.url : reading
         guard let url else{throw NotebookError.invalidPage}
         return await UIApplication.shared.open(url)
+    }
+}
+
+// MARK: - Local notebook navigation
+extension StudyWorkspace {
+    private func setupNotebook() {
+        nav.setNavigationBarHidden(true,animated:false)
+        board.installPalette()
+        sidebar.backgroundColor=StudyAppearance.snow
+        sidebar.delaysContentTouches=false
+        sidebar.layer.cornerRadius=16
+        sideRows.axis = .vertical
+        sideRows.spacing=4
+        sidebar.addSubview(sideRows)
+        view.insertSubview(sidebar,belowSubview:panel)
+        if currentFile==nil {layout = .paper}
+        else {sidebarVisible=false}
+        reloadBooks()
+        updateTutorButton()
+        rebuildRail()
+    }
+    private func reloadBooks() {
+        do {notebooks=try LocalLibrary.books()}
+        catch {board.showError(error.localizedDescription)}
+        var ids=UserDefaults.standard.stringArray(forKey:tabsKey) ?? []
+        ids.removeAll{$0==packet.key}
+        ids.insert(packet.key,at:0)
+        UserDefaults.standard.set(Array(ids.prefix(8)),forKey:tabsKey)
+        sideRows.arrangedSubviews.forEach{$0.removeFromSuperview()}
+        let brand=UILabel()
+        brand.text="  Noesis"
+        brand.textColor=StudyAppearance.deep
+        brand.font = .systemFont(ofSize:23,weight:.bold)
+        brand.heightAnchor.constraint(equalToConstant:48).isActive=true
+        sideRows.addArrangedSubview(brand)
+        sideRow("New page","square.and.pencil",primary:true){[weak self] in self?.namePage()}
+        sideRow("Search notes","magnifyingglass"){[weak self] in self?.findNotes()}
+        sideRow("Library","books.vertical"){[weak self] in self?.board.leave()}
+        sideRow("Learning history","clock"){[weak self] in self?.tabs.selectedSegmentIndex=1;self?.chooseLayout(.split);self?.changeTab()}
+        sideRow("Import file","square.and.arrow.down"){[weak self] in self?.choosePDF()}
+        sideRow("Video lessons","play.rectangle"){[weak self] in self?.toggleLecture()}
+        let label=UILabel()
+        label.font = .systemFont(ofSize:12,weight:.semibold)
+        label.textColor=StudyAppearance.graphite
+        label.text="   ON THIS IPAD"
+        label.heightAnchor.constraint(equalToConstant:46).isActive=true
+        sideRows.addArrangedSubview(label)
+        for book in notebooks.reversed() {
+            sideRow(book.title,"doc.text",active:book.id==packet.key){[weak self] in self?.selectBook(book)}
+        }
+    }
+    private func sideRow(_ name:String,_ icon:String,primary:Bool=false,active:Bool=false,run:@escaping()->Void) {
+        let row=button(name,run)
+        row.accessibilityLabel=name
+        var style=UIButton.Configuration.plain()
+        style.image=UIImage(systemName:icon)
+        style.imagePadding=10
+        style.title=name
+        style.titleLineBreakMode = .byTruncatingTail
+        style.baseForegroundColor=primary ? .white:active ? StudyAppearance.blue:StudyAppearance.graphite
+        style.background.backgroundColor=primary ? StudyAppearance.blue:active ? StudyAppearance.soft:.clear
+        style.background.cornerRadius=11
+        style.titleTextAttributesTransformer=UIConfigurationTextAttributesTransformer{ value in
+            var a=value;a.font = .systemFont(ofSize:15,weight:active || primary ? .semibold:.medium);return a
+        }
+        row.configuration=style
+        row.contentHorizontalAlignment = .leading
+        row.heightAnchor.constraint(equalToConstant:44).isActive=true
+        if active {row.accessibilityTraits.insert(.selected)}
+        sideRows.addArrangedSubview(row)
+    }
+    private func hideOverlay(){
+        overlayRequested=false
+        if view.bounds.width<900 || open || layout != .paper || companion != nil {
+            sidebarVisible=false;view.setNeedsLayout()
+        }
+    }
+    private func selectBook(_ book:LocalBook) {
+        guard let openNotebook,evaluation==nil else{return}
+        if book.id==packet.key {chooseLayout(.paper);hideOverlay();return}
+        stopFollow();event("stopFollow",true)
+        board.leave {openNotebook(book)}
+    }
+    private func namePage(rename:Bool=false){
+        let prompt=UIAlertController(title:rename ? "Rename page":"New page",message:nil,preferredStyle:.alert)
+        prompt.addTextField{$0.placeholder="Page title";if rename {$0.text=self.notebookTitle ?? self.packet.title}}
+        prompt.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+        prompt.addAction(UIAlertAction(title:rename ? "Save":"Create",style:.default){[weak self,weak prompt] _ in
+            guard let self else{return}
+            let value=prompt?.textFields?.first?.text?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+            let name=value.isEmpty ? "Page \(self.notebooks.count+1)":String(value.prefix(100))
+            do {
+                if rename {
+                    let book=try LocalLibrary.rename(self.packet.key,to:name)
+                    self.notebookTitle=book.title;self.reloadBooks();self.rebuildRail()
+                } else {self.selectBook(try LocalLibrary.add(name))}
+            }catch{self.board.showError(error.localizedDescription)}
+        })
+        present(prompt,animated:true)
+    }
+    private func findNotes() {
+        let dialog=UIAlertController(title:"Search notes",message:"Page titles and typed notes on this iPad",preferredStyle:.alert)
+        dialog.addTextField{$0.placeholder="Search"}
+        dialog.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+        dialog.addAction(UIAlertAction(title:"Search",style:.default){[weak self,weak dialog] _ in
+            guard let self,let query=dialog?.textFields?.first?.text,!query.isEmpty else{return}
+            let list=UIAlertController(title:"Matching pages",message:nil,preferredStyle:.alert)
+            let store=try? DraftStore()
+            for book in self.notebooks {
+                let boxes=(try? store?.load(book.id))?.labels ?? []
+                if book.title.localizedCaseInsensitiveContains(query) || boxes.contains(where:{$0.text.localizedCaseInsensitiveContains(query)}) {
+                    list.addAction(UIAlertAction(title:book.title,style:.default){[weak self] _ in self?.selectBook(book)})
+                }
+            }
+            if list.actions.isEmpty {list.message="No matching notes."}
+            list.addAction(UIAlertAction(title:"Close",style:.cancel))
+            self.present(list,animated:true)
+        })
+        present(dialog,animated:true)
+    }
+    private func notebookTabs() {
+        tab("Sidebar","sidebar.left"){[weak self] in
+            guard let self else{return}
+            if self.open && self.sidebar.isHidden {self.setOpen(false);self.sidebarVisible=true}else{self.sidebarVisible=self.sidebar.isHidden}
+            self.overlayRequested=self.sidebarVisible
+            UserDefaults.standard.set(self.sidebarVisible,forKey:"desk.sidebar")
+            self.view.setNeedsLayout()
+            UIView.animate(withDuration:UIAccessibility.isReduceMotionEnabled ? 0:0.2){self.view.layoutIfNeeded()}
+        }
+        tab(notebookTitle ?? packet.title,"square.and.pencil",selected:layout == .paper){[weak self] in
+            self?.chooseLayout(.paper);self?.hideOverlay()
+        }
+        let add=UIButton(type:.system)
+        add.setImage(UIImage(systemName:"plus"),for:.normal)
+        add.accessibilityLabel="Open a tab"
+        add.tintColor=StudyAppearance.graphite
+        add.showsMenuAsPrimaryAction=true
+        add.widthAnchor.constraint(equalToConstant:44).isActive=true
+        add.heightAnchor.constraint(equalToConstant:44).isActive=true
+        let others=notebooks.filter{$0.id != packet.key}
+        let choices=others.map{book in UIAction(title:book.title){[weak self] _ in self?.splitWith(book)}}
+        add.menu=UIMenu(children:[
+            UIAction(title:"New page",image:UIImage(systemName:"square.and.pencil")){[weak self] _ in self?.namePage()},
+            UIAction(title:"Rename page",image:UIImage(systemName:"pencil")){[weak self] _ in self?.namePage(rename:true)},
+            UIMenu(title:"Open beside this page",image:UIImage(systemName:"rectangle.split.2x1"),children:choices),
+            UIAction(title:"Library",image:UIImage(systemName:"books.vertical")){[weak self] _ in self?.board.leave()},
+            UIAction(title:"Import file",image:UIImage(systemName:"doc.badge.plus")){[weak self] _ in self?.choosePDF()},
+            UIAction(title:"Video lessons",image:UIImage(systemName:"play.rectangle")){[weak self] _ in self?.toggleLecture()},
+            UIAction(title:"Tutor",image:UIImage(systemName:"sparkles")){[weak self] _ in self?.setOpen(true)}
+        ])
+        bar.addArrangedSubview(add)
+        if companion != nil {
+            tab("Close split","xmark"){[weak self] in _=self?.closeCompanion();self?.rebuildRail()}
+        }
+        for id in UserDefaults.standard.stringArray(forKey:tabsKey) ?? [] {
+            if let book=others.first(where:{$0.id==id}){
+                tab(String(book.title.prefix(16)),"doc.text"){[weak self] in self?.selectBook(book)}
+                tab("Close tab","xmark"){[weak self] in
+                    guard let self else{return}
+                    let ids=UserDefaults.standard.stringArray(forKey:self.tabsKey) ?? []
+                    UserDefaults.standard.set(ids.filter{$0 != id},forKey:self.tabsKey)
+                    self.rebuildRail()
+                }
+            }
+        }
+    }
+    private func splitWith(_ book:LocalBook) {
+        guard closeCompanion(),book.id != packet.key,evaluation==nil else{return}
+        do {
+            let other=try PencilBoardController(packet:book.paperPacket(),commit:nil,localPaper:true,close:{})
+            guard !other.hasConflict else{throw NotebookError.invalidPage}
+            companion=other
+            addChild(other);view.insertSubview(other.view,belowSubview:sidebar);other.didMove(toParent:self)
+            other.installPalette()
+            sidebarVisible=false;chooseLayout(.paper)
+            if followStart != nil {presentNudge("Following the right page only.")}
+        }catch{board.showError(error.localizedDescription)}
+    }
+    private func closeCompanion()->Bool {
+        guard let companion else{return true}
+        do {try companion.checkpointNow()}
+        catch {board.showError(error.localizedDescription);return false}
+        companion.willMove(toParent:nil);companion.view.removeFromSuperview();companion.removeFromParent()
+        self.companion=nil;view.setNeedsLayout()
+        return true
+    }
+    // A markup page is an independent local draft. Keep imported bytes intact.
+    private func markUpReference(){
+        let image:UIImage, title:String
+        let base=currentFile?.deletingPathExtension().lastPathComponent ?? "Reference"
+        if let preview {
+            let target=preview.view!
+            guard target.bounds.width>1,target.bounds.height>1 else{return}
+            var drawn=false
+            image=UIGraphicsImageRenderer(bounds:target.bounds).image{ _ in
+                drawn=target.drawHierarchy(in:target.bounds,afterScreenUpdates:true)
+            }
+            guard drawn else{board.showError("Open a PDF copy to mark up this slide.");return}
+            title=base+" · View"
+        } else if let doc=reference.document,let page=reference.currentPage {
+            image=page.thumbnail(of:CGSize(width:1700,height:2100),for:.cropBox)
+            title=base+" · Page \(doc.index(for:page)+1)"
+        }else{return}
+        guard let data=image.pngData(),data.count<24_000_000,image.size.width>0 else{return}
+        do {
+            let book=try LocalLibrary.add(title)
+            var page=try book.paperPacket()
+            let height=800*image.size.height/image.size.width
+            page.source=SourceSize(width:800,height:height)
+            page.content.bounds.height=height
+            page.image="data:image/png;base64,"+data.base64EncodedString()
+            try page.validate()
+            let copy=try PencilBoardController(packet:page,commit:nil,localPaper:true,close:{})
+            copy.loadViewIfNeeded();try copy.checkpointNow()
+            selectBook(book)
+        }catch{board.showError(error.localizedDescription)}
     }
 }

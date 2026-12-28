@@ -24,6 +24,7 @@ struct NoesisHome: View {
 
     @State private var books: [LocalBook]
     @State private var overview: LibraryOverview
+    @State private var didResume = false
     @State private var selected: LocalBook?
     @State private var reviewProblemID: String?
     @State private var importing = false
@@ -71,7 +72,7 @@ struct NoesisHome: View {
             Label("Upload", systemImage: "doc.badge.plus")
                 .font(.headline).padding(.horizontal, 18).frame(minHeight: 46)
         }.buttonStyle(.plain)
-            .foregroundStyle(Color(uiColor: StudyAppearance.deep))
+            .foregroundStyle(.white)
             .background(StudyAppearance.accent, in: Capsule())
             .accessibilityHint("Choose a PDF, image, text, Markdown, PowerPoint, Word or Excel file.")
         Button {
@@ -146,9 +147,9 @@ struct NoesisHome: View {
             .background(StudyAppearance.libraryBackground)
             .navigationTitle("Noesis")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color(uiColor: StudyAppearance.deep), for: .navigationBar)
+            .toolbarBackground(Color.white, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
             .navigationDestination(isPresented: $showingHistory) { HistoryView(books: books) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -176,9 +177,15 @@ struct NoesisHome: View {
                 }
             }
         }
-        .onAppear { refresh() }
+        .onAppear {
+            refresh()
+            guard !preview, !didResume, notice == nil else { return }
+            didResume = true
+            let lastID = UserDefaults.standard.string(forKey: lastBookKey)
+            open(books.first { $0.id == lastID } ?? featuredBook)
+        }
         .fullScreenCover(item: $selected, onDismiss: refresh) { book in
-            LocalPaperHost(book: book, initialReviewProblemID: reviewProblemID) { selected = nil }.ignoresSafeArea()
+            NotebookWindow(active: book, review: reviewProblemID) { selected = nil }.ignoresSafeArea()
         }
         .alert("New notebook", isPresented: $naming) {
             TextField("Notebook name", text: $title)
@@ -262,22 +269,33 @@ struct NoesisHome: View {
     }
 }
 
+private struct NotebookWindow: View {
+    @State var active: LocalBook
+    @State var review: String?
+    let close: () -> Void
+
+    var body: some View {
+        LocalPaperHost(book:active, initialReviewProblemID:review, change:{ next in
+            UserDefaults.standard.set(next.id, forKey:"study.lastNotebookID")
+            review=nil
+            active=next
+        },close:close).id(active.id)
+    }
+}
+
 private struct LocalPaperHost: UIViewControllerRepresentable {
     let book: LocalBook
     let initialReviewProblemID: String?
+    let change:(LocalBook)->Void
     let close: () -> Void
 
     func makeUIViewController(context: Context) -> UIViewController {
-        let paper = BoardRect(x: 0, y: 0, width: 800, height: 1080)
-        let packet = PagePacket(
-            version: 1, session: UUID().uuidString, fingerprint: String(repeating: "0", count: 64),
-            key: book.id, title: book.title, page: 1,
-            content: PageContent(notes: "", strokes: [], bounds: paper),
-            source: SourceSize(width: paper.width, height: paper.height), image: "data:image/png;base64,"
-        )
         do {
+            let packet=try book.paperPacket()
             let board = try PencilBoardController(packet: packet, commit: nil, localPaper: true, close: close)
-            return try StudyWorkspace(board:board,packet:packet,localTutor:try? TutorConnection.load(), initialReviewProblemID:initialReviewProblemID)
+            let workspace=try StudyWorkspace(board:board, packet:packet, localTutor:try? TutorConnection.load(), initialReviewProblemID:initialReviewProblemID)
+            workspace.openNotebook=change
+            return workspace
         } catch {
             let fallback = UIHostingController(rootView: VStack(spacing: 16) {
                 Text("The writing pad could not open").font(.headline)
@@ -289,4 +307,7 @@ private struct LocalPaperHost: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    static func dismantleUIViewController(_ controller:UIViewController,coordinator:()) {
+        (controller as? StudyWorkspace)?.shutdown()
+    }
 }

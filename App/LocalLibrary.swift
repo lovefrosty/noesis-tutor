@@ -12,6 +12,20 @@ struct LocalBook: Codable, Identifiable {
     var digest: String { SHA256.hash(data: Data(id.utf8)).map { String(format:"%02x",$0) }.joined() }
 }
 
+extension LocalBook {
+    func paperPacket() throws -> PagePacket {
+        if let draft=try DraftStore().load(id),draft.packet.key==id {
+            var packet=draft.packet
+            packet.title=title
+            return packet
+        }
+        let paper=BoardRect(x:0,y:0,width:800,height:1080)
+        return PagePacket(version:1,session:UUID().uuidString,fingerprint:String(repeating:"0",count:64),
+                          key:id,title:title,page:1,content:PageContent(notes:"",strokes:[],bounds:paper),
+                          source:SourceSize(width:paper.width,height:paper.height),image:"data:image/png;base64,")
+    }
+}
+
 enum LocalLibrary {
     static func root() throws -> URL {
         var url = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Noesis", isDirectory: true)
@@ -34,6 +48,13 @@ enum LocalLibrary {
         let list = try books() + [book]
         try JSONEncoder().encode(list).write(to:root().appendingPathComponent("notebooks.json"), options:.atomic)
         return book
+    }
+    static func rename(_ id:String,to title:String) throws -> LocalBook {
+        var list=try books()
+        guard let index=list.firstIndex(where:{$0.id==id}), !title.isEmpty else{throw NotebookError.invalidPage}
+        list[index]=LocalBook(id:id,title:title)
+        try JSONEncoder().encode(list).write(to:root().appendingPathComponent("notebooks.json"),options:.atomic)
+        return list[index]
     }
     static func importPad(from url:URL)throws -> LocalBook {
         let scoped=url.startAccessingSecurityScopedResource()
@@ -319,14 +340,14 @@ struct GraphNodeView:View {
                             }
                             .accessibilityHidden(true)
                             Text(node.kind.capitalized).font(.subheadline.weight(.semibold)).padding(.horizontal,12)
-                                .frame(minHeight:40).foregroundStyle(Color(uiColor:StudyAppearance.deep))
+                                .frame(minHeight:40).foregroundStyle(.white)
                                 .background(StudyAppearance.accent,in:Capsule()).position(center)
                             ForEach(Array(neighbors.enumerated()),id:\.offset) { index,other in
                                 Button { selectedNodeID=other.id } label:{
                                     Text(other.displayTitle).font(.subheadline).lineLimit(2)
                                         .multilineTextAlignment(.center).padding(.horizontal,6)
                                         .frame(width:min(width*0.49,250),height:48)
-                                        .foregroundStyle(StudyAppearance.foreground)
+                                        .foregroundStyle(.white)
                                         .background(Color(uiColor:StudyAppearance.deep),in:RoundedRectangle(cornerRadius:10))
                                 }.buttonStyle(.plain)
                                     .position(x:targetX,y:(CGFloat(index)+0.5)*rowHeight)

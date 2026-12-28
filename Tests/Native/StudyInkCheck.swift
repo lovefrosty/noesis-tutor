@@ -27,6 +27,11 @@ import PencilKit
         precondition(frozen.bytes==repeated.bytes)
         let empty=try StudyCrop.render(drawn,rect:rect.offsetBy(dx:500,dy:500),world:world,revision:2)
         precondition(empty==nil)
+        let label=PageLabel(text:"2x + 3",x:26,y:35,color:"#314267",bold:true,italic:true)
+        let typed=try StudyCrop.render(PKDrawing(),rect:rect,world:world,revision:3,labels:[label])
+        precondition(typed != nil && typed?.bytes != frozen.bytes)
+        let away=try StudyCrop.render(PKDrawing(),rect:rect,world:world.offsetBy(dx:500,dy:0),revision:3,labels:[label])
+        precondition(away==nil)
         let pixel=UIImage(data:frozen.bytes)!.cgImage!
         precondition(max(pixel.width,pixel.height)<=640)
         let packet=PagePacket(version:1,session:UUID().uuidString,fingerprint:String(repeating:"0",count:64),
@@ -37,10 +42,11 @@ import PencilKit
         let store=try DraftStore(directory:directory)
         let saved=try await store.checkpoint {
             NativeDraft(packet:packet,drawing:drawn.dataRepresentation(),geometry:BoardGeometryRecord(geometry),
-                        fingerprint:packet.fingerprint,pending:true,originals:codec.originals)
+                        fingerprint:packet.fingerprint,pending:true,originals:codec.originals,labels:[label])
         }
         let disk=try DraftStore(directory:directory).load(packet.key)!
         let restored=try PKDrawing(data:disk.drawing)
+        precondition(disk.labels==[label])
         precondition(disk.pending && saved.drawing==disk.drawing && restored.strokes.count==2)
         let reopenedCodec=InkCodec();reopenedCodec.originals=disk.originals
         let portable=try reopenedCodec.portable(restored,geometry:disk.geometry.geometry)

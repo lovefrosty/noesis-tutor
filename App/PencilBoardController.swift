@@ -27,6 +27,7 @@ import PDFKit
     private var toolTimes:[Double]=[]
     private(set) var usingTool=false, restoring=false, saving=false, finishing=false, initialLayout=false, toolsVisible=true
     private var scheduled: DispatchWorkItem?, recovered: NativeDraft?
+    var busy:Bool {usingTool || canvas.isDragging || canvas.isZooming || canvas.isDecelerating || circleOverlay != nil}
     var inkRevision: Int { revision }
     var strokeCount: Int { canvas.drawing.strokes.count }
     private var recoveryIssue:String?
@@ -34,7 +35,14 @@ import PDFKit
     var testGeometry: BoardGeometry { geometry }
     #endif
     var hasConflict: Bool { recoveryIssue != nil || (recovered?.pending == true && recovered?.fingerprint != packet.fingerprint) }
+    private let palette=UIScrollView(), strip=UIStackView(), shapeLayer=CAShapeLayer()
+    private var mode="pen", penColor=UIColor(hex:"#20304C"), width:CGFloat=2.5
+    private var labels:[PageLabel]=[], labelImages:[UIImageView]=[], lastLabel:Int?
+    private var dragOrigin=CGPoint.zero, movingLabel:Int?
+    private var savedColor=UIColor(hex:"#20304C")
+    private let input=UIView()
     private var didOpen=false
+    private var destination:(()->Void)?
     private var circleOverlay: CircleOverlay?
     private let doneButton=UIBarButtonItem(title:"Done",style:.done,target:nil,action:nil)
     init(packet: PagePacket,commit: ((NativeCommit) async throws -> String)?,localPaper: Bool=false,draftDirectory: URL?=nil,close: @escaping ()->Void) throws {
@@ -63,6 +71,7 @@ import PDFKit
         pageImage.layer.borderWidth=0.5
         pageImage.layer.borderColor=StudyAppearance.silver.cgColor
         if let bytes=Data(base64Encoded:String(packet.image.dropFirst("data:image/png;base64,".count))) {pageImage.image=UIImage(data:bytes)}
+        if localPaper { applyPaper() }
         canvas.delegate=self;canvas.backgroundColor = .clear;canvas.isOpaque=false;canvas.drawingPolicy = .pencilOnly
         canvas.overrideUserInterfaceStyle = .light
         canvas.minimumZoomScale=0.03;canvas.maximumZoomScale=6;canvas.bounces=true;canvas.bouncesZoom=true;canvas.decelerationRate = .normal
@@ -76,6 +85,8 @@ import PDFKit
             do {
                 let restored=try PKDrawing(data:draft.drawing)
                 geometry=draft.geometry.geometry;canvas.drawing=restored
+                labels=(draft.labels ?? []).filter{abs($0.x)<=1_000_000 && abs($0.y)<=1_000_000 && $0.text.count<=2000}
+                refreshLabels()
                 codec.originals=draft.originals;recoveredStrokes=restored.strokes.count
                 if draft.pending {revision=1;checkpointRevision=1}
             } catch {
@@ -117,14 +128,83 @@ import PDFKit
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let frame=view.bounds.inset(by:view.safeAreaInsets);background.frame=frame;canvas.frame=frame
+        var frame=view.bounds.inset(by:view.safeAreaInsets)
+        if palette.superview != nil {
+            let available=frame.width
+            let total=strip.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
+            let w=max(1,min(total,available-20))
+            palette.frame=CGRect(x:frame.midX-w/2,y:frame.minY+6,width:w,height:50)
+            strip.frame=CGRect(x:0,y:0,width:total,height:50)
+            palette.contentSize=strip.frame.size
+            frame=frame.divided(atDistance:62,from:.minYEdge).remainder
+        }
+        let oldWidth=canvas.frame.width
+        background.frame=frame;canvas.frame=frame;input.frame=frame
+        if palette.superview != nil,initialLayout,oldWidth>0,abs(oldWidth-frame.width)>2,!usingTool {
+            let scale=canvas.zoomScale, position=canvas.contentOffset
+            restoring=true
+            canvas.setZoomScale(min(6,max(0.03,scale*frame.width/oldWidth)),animated:false)
+            canvas.contentOffset=CGPoint(x:position.x*canvas.zoomScale/scale,y:position.y*canvas.zoomScale/scale)
+            restoring=false
+        }
         status.frame=CGRect(x:max(12,(view.bounds.width-310)/2),y:view.bounds.height-view.safeAreaInsets.bottom-42,width:min(310,view.bounds.width-24),height:30)
         if !initialLayout && frame.width>0 {initialLayout=true;fitPage()};placeBackground()
+    }
+    private var paperKey: String { "study.paper." + packet.key }
+    private var paperStyle: String { UserDefaults.standard.string(forKey: paperKey) ?? "Dots" }
+    func paperMenu(onChange: @escaping () -> Void) -> UIMenu {
+        let selected = paperStyle
+        return UIMenu(title: "Paper", image: UIImage(systemName: "square.grid.3x3"), children:
+            ["Plain", "Dots", "Lines", "Grid"].map { style in
+                UIAction(title: style, state: style == selected ? .on : .off) { [weak self] _ in
+                    guard let self else { return }
+                    UserDefaults.standard.set(style, forKey: self.paperKey)
+                    self.applyPaper()
+                    onChange()
+                }
+            })
+    }
+    // Guides scale with the page underneath PencilKit. Never replace an imported scan.
+    private func applyPaper() {
+        guard localPaper, packet.image == "data:image/png;base64," else { return }
+        let size = CGSize(width: packet.source.width, height: packet.source.height)
+        guard size.width > 0, size.height > 0, size.width <= 2048, size.height <= 2048 else { return }
+        let style = paperStyle
+        if style == "Plain" { pageImage.image = nil; return }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        pageImage.image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(StudyAppearance.silver.cgColor)
+            cg.setStrokeColor(StudyAppearance.silver.withAlphaComponent(0.7).cgColor)
+            cg.setLineWidth(0.6)
+            for y in stride(from: CGFloat(24), to: size.height, by: style == "Lines" ? 32 : 24) {
+                if style == "Dots" {
+                    for x in stride(from: CGFloat(24), to: size.width, by: 24) {
+                        cg.fillEllipse(in: CGRect(x: x-1, y: y-1, width: 2, height: 2))
+                    }
+                } else {
+                    cg.move(to: CGPoint(x: 0, y: y))
+                    cg.addLine(to: CGPoint(x: size.width, y: y))
+                }
+            }
+            if style == "Grid" {
+                for x in stride(from: CGFloat(24), to: size.width, by: 24) {
+                    cg.move(to: CGPoint(x: x, y: 0))
+                    cg.addLine(to: CGPoint(x: x, y: size.height))
+                }
+            }
+            cg.strokePath()
+        }
     }
     private func placeBackground() {
         let s=canvas.zoomScale,offset=canvas.contentOffset
         CATransaction.begin();CATransaction.setDisableActions(true)
         pageImage.frame=CGRect(x:CGFloat(geometry.originX)*s-offset.x,y:CGFloat(geometry.originY)*s-offset.y,width:CGFloat(packet.source.width)*s,height:CGFloat(packet.source.height)*s)
+        for (label,image) in zip(labels,labelImages) {
+            let box=label.frame
+            image.frame=CGRect(x:(box.minX+geometry.originX)*s-offset.x,y:(box.minY+geometry.originY)*s-offset.y,width:box.width*s,height:box.height*s)
+        }
         CATransaction.commit()
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {placeBackground();growBoardIfNeeded()}
@@ -155,7 +235,7 @@ import PDFKit
     @objc private func redoStroke() {canvas.undoManager?.redo()}
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard !restoring,!hasConflict else {return}
-        revision += 1; changed?(revision); lastEdit=Date();status.isHidden=localPaper
+        lastLabel=nil;revision += 1; lastEdit=Date(); changed?(revision);status.isHidden=localPaper
         if status.text != "Saving on iPad…" {status.text="Saving on iPad…"}
         if !usingTool {scheduleSave()}
     }
@@ -178,7 +258,7 @@ import PDFKit
         else {scheduleSave()}
     }
     private func scheduleSave() {scheduled?.cancel();let work=DispatchWorkItem{[weak self] in Task{await self?.save()}};scheduled=work;DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:work)}
-    private func draft(pending: Bool) -> NativeDraft {NativeDraft(packet:packet,drawing:canvas.drawing.dataRepresentation(),geometry:BoardGeometryRecord(geometry),fingerprint:fingerprint,pending:!localPaper && (pending || (commit == nil && revision>0)),originals:codec.originals)}
+    private func draft(pending: Bool) -> NativeDraft {NativeDraft(packet:packet,drawing:canvas.drawing.dataRepresentation(),geometry:BoardGeometryRecord(geometry),fingerprint:fingerprint,pending:!localPaper && (pending || (commit == nil && revision>0)),originals:codec.originals,labels:labels)}
     @objc private func backgrounded() {
         guard !hasConflict else {return}
         // An atomic local checkpoint is made before iPadOS suspends the app.
@@ -198,7 +278,7 @@ import PDFKit
             let originals=codec.originals
             var checkpoint=try await store.checkpoint {
                 NativeDraft(packet:snapshotPacket,drawing:drawing.dataRepresentation(),geometry:BoardGeometryRecord(coordinates),
-                            fingerprint:snapshotFingerprint,pending:!local,originals:originals)
+                            fingerprint:snapshotFingerprint,pending:!local,originals:originals,labels:labels)
             }
             checkpointRevision=target
             if commit == nil {savedRevision=target}
@@ -218,7 +298,7 @@ import PDFKit
         }catch{saving=false;finishing=false;canvas.isUserInteractionEnabled=true;doneButton.isEnabled=true;status.text=localPaper ? "Could not save · tap Close to retry":"Recovery copy kept · tap Done to retry";showError(error.localizedDescription)}
     }
     private func finishClose() async {
-        do {try await flushStudyBeforeClose?();close()}
+        do {try await flushStudyBeforeClose?();(destination ?? close)()}
         catch {
             finishing=false;canvas.isUserInteractionEnabled=true;doneButton.isEnabled=true
             showError("Your study history could not finish saving. "+error.localizedDescription)
@@ -237,8 +317,15 @@ import PDFKit
         let z=canvas.zoomScale
         let viewport=CGRect(x:canvas.contentOffset.x/z,y:canvas.contentOffset.y/z,
                             width:canvas.bounds.width/z,height:canvas.bounds.height/z)
-        guard let last=canvas.drawing.strokes.reversed().first(where:{$0.renderBounds.intersects(viewport)}) else{return nil}
-        let focus=last.renderBounds.intersection(viewport)
+        let latest=canvas.drawing.strokes.reversed().first(where:{$0.renderBounds.intersects(viewport)})?.renderBounds
+        let typing=labels.enumerated().reversed().compactMap{ item -> CGRect? in
+            if item.element.tutorEvent != nil {return nil}
+            if let lastLabel,item.offset != lastLabel {return nil}
+            let area=item.element.frame.offsetBy(dx:geometry.originX,dy:geometry.originY)
+            return area.intersects(viewport) ? area:nil
+        }.first
+        guard let target=lastLabel==nil ? latest ?? typing : typing ?? latest else{return nil}
+        let focus=target.intersection(viewport)
         let w=min(760,viewport.width), h=min(280,viewport.height,packet.source.width*packet.source.height*0.44/max(1,w))
         guard w>=4,h>=4 else{return nil}
         let x=min(viewport.maxX-w,max(viewport.minX,focus.midX-w*0.65))
@@ -278,17 +365,24 @@ import PDFKit
               world.width*world.height <= min(240000,packet.source.width*packet.source.height*0.45) else {
             completion(.failure(StudyError.message("Circle just the current step."))); return
         }
+        let capturedLabels=labels.filter{$0.tutorEvent==nil}
         let snapshot=canvas.drawing.dataRepresentation(), rect=world.offsetBy(dx:geometry.originX,dy:geometry.originY), version=revision
         DispatchQueue.global(qos:.utility).async {
-            let result=Result { try StudyCrop.render(PKDrawing(data:snapshot), rect:rect, world:world, revision:version) }
+            let result=Result { try StudyCrop.render(PKDrawing(data:snapshot), rect:rect, world:world, revision:version,labels:capturedLabels) }
             DispatchQueue.main.async { completion(result) }
         }
+    }
+    func leave(then next:(()->Void)?=nil) {
+        guard !finishing,!hasConflict else{return}
+        destination=next
+        done()
     }
     @objc private func done() {finishing=true;doneButton.isEnabled=false;scheduled?.cancel();Task{await save()}}
     func pagePDF(question:String?=nil) -> Data {
         let paper = CGRect(x: geometry.originX, y: geometry.originY, width: packet.source.width, height: packet.source.height)
         let drawing = canvas.drawing
-        let area = drawing.strokes.isEmpty ? paper : paper.union(drawing.bounds).integral
+        var area = drawing.strokes.isEmpty ? paper : paper.union(drawing.bounds).integral
+        for label in labels {area=area.union(label.frame.offsetBy(dx:geometry.originX,dy:geometry.originY))}
         let scale = min(1, 1200 / max(area.width, area.height))
         let prompt=(question ?? "").split(whereSeparator: { $0.isWhitespace }).joined(separator:" ") as NSString
         let width=area.width*scale
@@ -308,6 +402,7 @@ import PDFKit
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: -area.minX, y: -area.minY)
             pageImage.image?.draw(in: paper)
+            for label in labels {label.draw(offset:CGPoint(x:geometry.originX,y:geometry.originY))}
             if !drawing.strokes.isEmpty {
                 UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
                     drawing.image(from: area, scale: 2 * scale).draw(in: area)
@@ -325,7 +420,8 @@ import PDFKit
     private func shareOldDraft(_ old: NativeDraft) {do{share(try store.save(old))}catch{showError(error.localizedDescription)}}
     private func share(_ file: URL) {
         let activity=UIActivityViewController(activityItems:[file],applicationActivities:nil)
-        activity.popoverPresentationController?.barButtonItem=navigationItem.rightBarButtonItems?.dropFirst().first
+        if palette.superview != nil {activity.popoverPresentationController?.sourceView=palette}
+        else {activity.popoverPresentationController?.barButtonItem=navigationItem.rightBarButtonItems?.dropFirst().first}
         present(activity,animated:true)
     }
     func showError(_ message: String) {
@@ -383,4 +479,293 @@ private final class TraceCanvas: PKCanvasView {
         super.touchesBegan(touches,with:event)
         received += touches.filter{$0.type == .pencil}.count
     }
+}
+
+// MARK: - In-page tools
+extension PencilBoardController: UIColorPickerViewControllerDelegate {
+    func installPalette() {
+        guard palette.superview==nil else{return}
+        loadViewIfNeeded()
+        toolsVisible=false
+        picker.setVisible(false,forFirstResponder:canvas)
+        picker.removeObserver(canvas)
+        view.backgroundColor = .white
+        palette.backgroundColor = .white
+        palette.layer.cornerRadius=16
+        palette.layer.borderColor=StudyAppearance.rule.cgColor
+        palette.layer.borderWidth=1
+        palette.showsHorizontalScrollIndicator=false
+        palette.delaysContentTouches=false
+        strip.spacing=1;strip.alignment = .center
+        palette.addSubview(strip)
+        input.isHidden=true
+        input.clipsToBounds=true
+        input.layer.addSublayer(shapeLayer)
+        let drag=UIPanGestureRecognizer(target:self,action:#selector(drawShape(_:)))
+        drag.maximumNumberOfTouches=1
+        input.addGestureRecognizer(drag)
+        let tap=UITapGestureRecognizer(target:self,action:#selector(placeText(_:)))
+        tap.require(toFail:drag)
+        input.addGestureRecognizer(tap)
+        view.addSubview(input)
+        view.addSubview(palette)
+        selectMode("pen")
+        view.setNeedsLayout()
+    }
+    private func paletteItem(_ name:String,_ icon:String,active:Bool=false,run:@escaping()->Void={}) -> UIButton {
+        let item=UIButton(type:.system)
+        item.accessibilityLabel=name
+        item.toolTip=name
+        var style=UIButton.Configuration.plain()
+        style.image=UIImage(systemName:icon)
+        style.preferredSymbolConfigurationForImage=UIImage.SymbolConfiguration(pointSize:17,weight:.medium)
+        style.baseForegroundColor=active ? StudyAppearance.blue:StudyAppearance.graphite
+        style.background.backgroundColor=active ? StudyAppearance.soft:.clear
+        style.background.cornerRadius=12
+        style.contentInsets = .zero
+        item.configuration=style
+        if active {item.accessibilityTraits.insert(.selected)}
+        item.widthAnchor.constraint(equalToConstant:44).isActive=true
+        item.heightAnchor.constraint(equalToConstant:44).isActive=true
+        item.addAction(UIAction{_ in run()},for:.touchUpInside)
+        strip.addArrangedSubview(item)
+        return item
+    }
+    private func selectMode(_ choice:String){
+        mode=choice
+        let shape=["line","rectangle","oval"].contains(choice)
+        input.isHidden = !shape && choice != "text"
+        canvas.isRulerActive=false
+        switch choice {
+        case "eraser":canvas.tool=PKEraserTool(.vector)
+        case "lasso":canvas.tool=PKLassoTool()
+        case "marker":canvas.tool=PKInkingTool(.marker,color:penColor,width:max(10,width*5))
+        case "brush":canvas.tool=PKInkingTool(.watercolor,color:penColor,width:max(8,width*4))
+        default:canvas.tool=PKInkingTool(.pen,color:penColor,width:width)
+        }
+        strip.arrangedSubviews.forEach{$0.removeFromSuperview()}
+        _=paletteItem("Undo","arrow.uturn.backward"){[weak self] in self?.undoStroke()}
+        _=paletteItem("Redo","arrow.uturn.forward"){[weak self] in self?.redoStroke()}
+        for (id,name,symbol) in [("pen","Pen","pencil.tip"),("marker","Highlighter","highlighter"),("brush","Paint","paintbrush"),("eraser","Eraser","eraser"),("lasso","Select ink","lasso"),("text","Text box","textformat")] {
+            _=paletteItem(name,symbol,active:id==choice){[weak self] in
+                guard let self else{return}
+                if id=="marker" && self.mode != id {self.savedColor=self.penColor;self.penColor=UIColor(hex:"#FFCC36")}
+                if id != "marker" && self.mode=="marker" {self.penColor=self.savedColor}
+                self.selectMode(id)
+            }
+        }
+        let shapes=paletteItem("Shapes",shape ? (choice=="oval" ? "circle":choice=="line" ? "line.diagonal":"rectangle"):"square.on.circle",active:shape)
+        shapes.showsMenuAsPrimaryAction=true
+        shapes.menu=UIMenu(children:[("line","Straight line"),("rectangle","Rectangle"),("oval","Ellipse")].map{ id,name in
+            UIAction(title:name,state:choice==id ? .on:.off){[weak self] _ in self?.selectMode(id)}
+        })
+        let color=paletteItem("Ink color","circle.fill"){[weak self] in
+            guard let self else{return}
+            let chooser=UIColorPickerViewController()
+            chooser.selectedColor=self.penColor;chooser.supportsAlpha=false;chooser.delegate=self
+            self.present(chooser,animated:true)
+        }
+        color.configuration?.baseForegroundColor=penColor
+        let size=paletteItem("Stroke width","lineweight")
+        size.showsMenuAsPrimaryAction=true
+        size.menu=UIMenu(children:[CGFloat(1.5),2.5,4,7].map{ value in
+            UIAction(title:"\(value) pt",state:value==width ? .on:.off){[weak self] _ in
+                guard let self else{return};self.width=value;self.selectMode(self.mode)
+            }
+        })
+        let settings=paletteItem("Page options","slider.horizontal.3")
+        settings.showsMenuAsPrimaryAction=true
+        var options:[UIMenuElement]=[
+            UIAction(title:"Fit page",image:UIImage(systemName:"arrow.up.left.and.arrow.down.right")){[weak self] _ in self?.fitPage()},
+            UIAction(title:"Share as PDF",image:UIImage(systemName:"square.and.arrow.up")){[weak self] _ in self?.previewPage()},
+            UIAction(title:"Export recovery copy"){[weak self] _ in self?.exportDraft()},
+            UIAction(title:"Ink check counts"){[weak self] _ in self?.showCounts()}
+        ]
+        if packet.image=="data:image/png;base64," {
+            options.insert(paperMenu{[weak self] in if let self {self.selectMode(self.mode)}},at:0)
+        }
+        settings.menu=UIMenu(children:options)
+        view.setNeedsLayout()
+    }
+    func colorPickerViewControllerDidSelectColor(_ viewController:UIColorPickerViewController) {
+        penColor=viewController.selectedColor
+        selectMode(mode)
+    }
+    private func world(_ point:CGPoint)->CGPoint {
+        CGPoint(x:(point.x+canvas.contentOffset.x)/canvas.zoomScale-geometry.originX,
+                y:(point.y+canvas.contentOffset.y)/canvas.zoomScale-geometry.originY)
+    }
+    private func labelAt(_ point:CGPoint)->Int? {
+        labels.indices.reversed().first{labels[$0].frame.insetBy(dx:-6,dy:-6).contains(point)}
+    }
+    private func refreshLabels(){
+        labelImages.forEach{$0.removeFromSuperview()}
+        labelImages=labels.map{ label in
+            let image=UIGraphicsImageRenderer(size:label.frame.size).image{ _ in
+                label.draw(offset:CGPoint(x:-label.x,y:-label.y))
+            }
+            let item=UIImageView(image:image)
+            item.isAccessibilityElement=true;item.accessibilityLabel=label.text
+            background.addSubview(item)
+            return item
+        }
+        placeBackground()
+    }
+    func pinTutorNote(_ text:String,event:String) throws {
+        guard localPaper,!busy,!hasConflict,!finishing,canvas.zoomScale>0 else{throw NotebookError.invalidPage}
+        if labels.contains(where:{$0.tutorEvent==event}) {return}
+        let z=canvas.zoomScale,top=world(.zero)
+        let viewport=CGRect(origin:top,size:CGSize(width:canvas.bounds.width/z,height:canvas.bounds.height/z))
+        let inset=min(32,viewport.width*0.06)
+        let paper=CGRect(x:0,y:0,width:packet.source.width,height:packet.source.height)
+        let intersection=viewport.intersection(paper)
+        let writingArea=intersection.width>=350 && intersection.height>=160 ? intersection:viewport
+        let strokes=canvas.drawing.strokes.map{$0.renderBounds.offsetBy(dx:-geometry.originX,dy:-geometry.originY)}
+        let occupied=(strokes+labels.map{$0.frame}).filter{$0.intersects(writingArea)}
+        let startY=occupied.last?.maxY ?? writingArea.minY
+        var note=PageLabel(text:"Tutor · "+text,x:writingArea.minX+inset,y:startY+inset,
+                           color:"#385AC7",tutorEvent:event)
+        if note.frame.maxY>writingArea.maxY {note.y=writingArea.minY+inset}
+        for box in occupied.sorted(by:{$0.maxY<$1.maxY}) {
+            if box.intersects(note.frame.insetBy(dx:-12,dy:-18)) {note.y=box.maxY+24}
+        }
+        if !writingArea.contains(note.frame) {
+            throw StudyError.message("Zoom out or move to a clear space to add this note.")
+        }
+        setLabels(labels+[note])
+        lastEdit=nil
+    }
+    private func setLabels(_ next:[PageLabel],focus:Int?=nil) {
+        let old=labels
+        guard old != next else{return}
+        canvas.undoManager?.registerUndo(withTarget:self){ target in MainActor.assumeIsolated { target.setLabels(old) } }
+        labels=next;refreshLabels()
+        canvasViewDrawingDidChange(canvas)
+        lastLabel=focus
+        if let focus,labels.indices.contains(focus),labels[focus].tutorEvent != nil {lastEdit=nil}
+    }
+    @objc private func placeText(_ tap:UITapGestureRecognizer) {
+        guard mode=="text" else{return}
+        let point=world(tap.location(in:input))
+        let index=labelAt(point)
+        let original=index.map{labels[$0]} ?? PageLabel(text:"",x:point.x,y:point.y,color:penColor.hex)
+        let editor=LabelEditor(value:original){[weak self] label in
+            guard let self else{return}
+            var next=self.labels
+            if let index {
+                if label.text.isEmpty {next.remove(at:index)}else{next[index]=label}
+            }else if !label.text.isEmpty {next.append(label)}
+            self.setLabels(next,focus:label.text.isEmpty ? nil:index ?? next.count-1)
+        }
+        editor.modalPresentationStyle = .popover
+        editor.popoverPresentationController?.sourceView=input
+        editor.popoverPresentationController?.sourceRect=CGRect(origin:tap.location(in:input),size:CGSize(width:1,height:1))
+        present(editor,animated:true)
+    }
+    @objc private func drawShape(_ pan:UIPanGestureRecognizer) {
+        let point=pan.location(in:input)
+        if pan.state == .began {
+            dragOrigin=CGPoint(x:point.x-pan.translation(in:input).x,y:point.y-pan.translation(in:input).y)
+            movingLabel=labelAt(world(dragOrigin))
+            usingTool=true
+        }
+        let finished=pan.state == .ended || pan.state == .cancelled || pan.state == .failed
+        if finished {usingTool=false;shapeLayer.path=nil;scheduleSave()}
+        if mode=="text" {
+            guard let movingLabel else{return}
+            let delta=pan.translation(in:input)
+            labelImages[movingLabel].transform=finished ? .identity:CGAffineTransform(translationX:delta.x,y:delta.y)
+            if pan.state == .ended {
+                var next=labels
+                next[movingLabel].x+=delta.x/canvas.zoomScale;next[movingLabel].y+=delta.y/canvas.zoomScale
+                setLabels(next,focus:movingLabel)
+            }
+            return
+        }
+        let box=CGRect(x:min(dragOrigin.x,point.x),y:min(dragOrigin.y,point.y),width:abs(point.x-dragOrigin.x),height:abs(point.y-dragOrigin.y))
+        var points=[dragOrigin,point]
+        if mode=="rectangle" {
+            let corners=[dragOrigin,CGPoint(x:point.x,y:dragOrigin.y),point,CGPoint(x:dragOrigin.x,y:point.y),dragOrigin]
+            points=corners.flatMap{[$0,$0,$0]}
+        } else if mode=="oval" {
+            points=(0...96).map{ i -> CGPoint in
+                let angle=CGFloat(i)*CGFloat.pi/48
+                return CGPoint(x:box.midX+cos(angle)*box.width/2,y:box.midY+sin(angle)*box.height/2)
+            }
+        }
+        if !finished {
+            let path=UIBezierPath()
+            path.move(to:points[0])
+            for item in points.dropFirst(){path.addLine(to:item)}
+            shapeLayer.fillColor=nil;shapeLayer.strokeColor=penColor.cgColor
+            shapeLayer.lineWidth=width*canvas.zoomScale;shapeLayer.path=path.cgPath
+        } else if pan.state == .ended {
+            let controls=points.enumerated().map{ idx,position -> PKStrokePoint in
+                let p=world(position)
+                return PKStrokePoint(location:CGPoint(x:p.x+geometry.originX,y:p.y+geometry.originY),
+                    timeOffset:Double(idx)*0.01,size:CGSize(width:width,height:width),opacity:1,force:1,azimuth:0,altitude:.pi/2)
+            }
+            let path=PKStrokePath(controlPoints:controls,creationDate:Date())
+            let line=PKStroke(ink:PKInk(.pen,color:penColor),path:path)
+            replaceDrawing(PKDrawing(strokes:canvas.drawing.strokes+[line]))
+        }
+    }
+    private func replaceDrawing(_ drawing:PKDrawing) {
+        let old=canvas.drawing.dataRepresentation()
+        canvas.undoManager?.registerUndo(withTarget:self){target in
+            MainActor.assumeIsolated {
+                if let previous=try? PKDrawing(data:old){target.replaceDrawing(previous)}
+            }
+        }
+        canvas.drawing=drawing
+        canvasViewDrawingDidChange(canvas)
+    }
+}
+
+@MainActor private final class LabelEditor:UIViewController {
+    private var value:PageLabel
+    private let commit:(PageLabel)->Void
+    private let field=UITextView()
+    init(value:PageLabel,commit:@escaping(PageLabel)->Void){
+        self.value=value;self.commit=commit
+        super.init(nibName:nil,bundle:nil)
+        preferredContentSize=CGSize(width:340,height:215)
+    }
+    required init?(coder:NSCoder){fatalError()}
+    override func viewDidLoad(){
+        super.viewDidLoad()
+        view.backgroundColor = .white
+        let row=UIStackView()
+        row.distribution = .fillEqually
+        row.frame=CGRect(x:10,y:8,width:320,height:44)
+        row.autoresizingMask=[.flexibleWidth]
+        view.addSubview(row)
+        for (icon,label) in [("bold","Bold"),("italic","Italic"),("trash","Delete"),("xmark","Cancel"),("checkmark","Save")] {
+            let item=UIButton(type:.system)
+            item.accessibilityLabel=label
+            item.setImage(UIImage(systemName:icon),for:.normal)
+            item.addAction(UIAction{[weak self] _ in
+                guard let self else{return}
+                switch icon {
+                case "bold":self.value.bold.toggle()
+                case "italic":self.value.italic.toggle()
+                case "xmark":self.dismiss(animated:true);return
+                default:
+                    self.value.text=icon=="trash" ? "":String(self.field.text.prefix(2000))
+                    self.commit(self.value);self.dismiss(animated:true);return
+                }
+                self.updateFont()
+            },for:.touchUpInside)
+            row.addArrangedSubview(item)
+        }
+        field.frame=CGRect(x:14,y:56,width:312,height:145)
+        field.autoresizingMask=[.flexibleWidth,.flexibleHeight]
+        field.backgroundColor=StudyAppearance.snow;field.layer.cornerRadius=12
+        field.text=value.text;updateFont();view.addSubview(field)
+    }
+    private func updateFont() {
+        field.font=value.attributes[.font] as? UIFont
+        field.textColor=UIColor(hex:value.color)
+    }
+    override func viewDidAppear(_ animated:Bool){super.viewDidAppear(animated);field.becomeFirstResponder()}
 }
