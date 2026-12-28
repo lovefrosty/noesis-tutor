@@ -23,6 +23,7 @@ import PDFKit
     private var geometry: BoardGeometry, fingerprint: String, sequence=0, revision=0, checkpointRevision=0, savedRevision=0
     private(set) var lastEdit: Date?
     private(set) var toolStarts=0, toolEnds=0, recoveredStrokes=0, renders=0
+    private let sessionStart = ProcessInfo.processInfo.systemUptime
     private var toolTimes:[Double]=[]
     private(set) var usingTool=false, restoring=false, saving=false, finishing=false, initialLayout=false, toolsVisible=true
     private var scheduled: DispatchWorkItem?, recovered: NativeDraft?
@@ -163,12 +164,12 @@ import PDFKit
     }
     private func showCounts(){
         let timing=toolTimes.suffix(12).map{String(format:"%.0f",$0)}.joined(separator:", ")
-        let text="Pencil touch starts delivered to the canvas: "+String(canvas.received)+"\nTool starts / ends: "+String(toolStarts)+" / "+String(toolEnds)+"\nDrawing strokes now: "+String(strokeCount)+"\nRender callbacks: "+String(renders)+"\nRecovered draft strokes: "+String(recoveredStrokes)+"\nRecent tool starts, ms uptime: "+timing
+        let text="Pencil touch starts delivered to the canvas: "+String(canvas.received)+"\nTool starts / ends: "+String(toolStarts)+" / "+String(toolEnds)+"\nDrawing strokes now: "+String(strokeCount)+"\nRender callbacks: "+String(renders)+"\nRecovered draft strokes: "+String(recoveredStrokes)+"\nRecent tool starts, ms since opening: "+timing
         let dialog=UIAlertController(title:"Ink check counts",message:text,preferredStyle:.alert)
         dialog.addAction(UIAlertAction(title:"Close",style:.default));present(dialog,animated:true)
     }
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
-        toolTimes.append(ProcessInfo.processInfo.systemUptime*1000)
+        toolTimes.append((ProcessInfo.processInfo.systemUptime - sessionStart)*1000)
         if toolTimes.count>12 {toolTimes.removeFirst()}
         toolStarts += 1;usingTool=true;scheduled?.cancel()}
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {

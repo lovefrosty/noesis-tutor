@@ -34,6 +34,8 @@ xcodebuild -quiet -project Noesis.xcodeproj -scheme Noesis -configuration Releas
 app="$archive/Products/Applications/Noesis.app"
 codesign --verify --deep --strict "$app"
 [[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == app.noesis.tutor ]]
+plutil -lint "$app/PrivacyInfo.xcprivacy"
+python3 -c 'import plistlib,sys; a,b=(plistlib.load(open(p,"rb")) for p in sys.argv[1:]); sys.exit(a != b)' App/PrivacyInfo.xcprivacy "$app/PrivacyInfo.xcprivacy"
 test -s "$app/StudyUI/proactive.js"
 test -s "$app/video-creator/notebook.html"
 cat > "$work/export.plist" <<PLIST
