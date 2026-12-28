@@ -11,7 +11,7 @@ let package = Package(
             targets: ["NoesisApp"],
             bundleIdentifier: "app.noesis.tutor.playground",
             displayVersion: "0.2.0",
-            bundleVersion: "2",
+            bundleVersion: "3",
             appIcon: .asset("AppIcon"),
             supportedDeviceFamilies: [.pad],
             supportedInterfaceOrientations: [

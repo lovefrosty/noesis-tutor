@@ -1,39 +1,34 @@
 # Noesis Tutor
 
-Write a step on iPad, pause for a prompt, and try a new problem on your own. The companion library lets you watch a lesson, change a model and practice beside it.
+**[Download Noesis Tutor for iPad · 0.2.0 build 3 (ZIP)](https://github.com/lovefrosty/noesis-tutor/releases/download/v0.2.0-build.3/Noesis-Tutor-0.2.0-3.zip)**
 
-**[Download the iPad project](https://github.com/lovefrosty/noesis-tutor/releases/download/v0.2.0/Noesis-iPad-0.2.0.zip)** · [Open the video library](https://lovefrosty.github.io/noesis-tutor/) · [All v0.2.0 downloads](https://github.com/lovefrosty/noesis-tutor/releases/tag/v0.2.0)
+Write with Apple Pencil and pause. With **Follow my writing** enabled, Noesis can spot a step worth checking and offer a hint while chat is closed. You can keep writing without circling anything.
 
-## Notebook preview
+### Open on iPad
 
-The [notebook preview guide](docs/Notebook-preview.md) covers the local iPad redesign, automatic checks after a writing pause, and how to stop sharing. This feature is in the source preview. The v0.2.0 ZIP linked above still uses the original interface.
+1. On iPadOS 18 or later, install Apple’s free [Swift Playground](https://apps.apple.com/app/id908519492). If you already use Noesis, export a backup from Library first.
+2. Open the download link above in Safari. Choose **Noesis-Tutor-0.2.0-3.zip** if browsing Assets. GitHub’s “Source code” archives contain the entire repository.
+3. In **Files → Downloads**, tap the ZIP once. Open **Noesis.swiftpm** in Swift Playground and press **▶ Run**. If Files offers a preview, touch and hold the project and choose **Share → Swift Playground**.
 
-## Start on iPad
+You can write offline right away. No Mac, server or paid Apple developer account is needed.
 
-You need iPadOS 18 or later and Apple's Swift Playground app. This release is a runnable Swift project. TestFlight distribution is pending Apple signing and beta review. See the [publisher checklist](docs/TestFlight.md).
+### Connect your own AI account
 
-1. Download the iPad ZIP above. Tap it in Files to unpack it.
-2. Open **Noesis.swiftpm** in Swift Playground and tap **Run**.
-3. Choose **New notebook**. Open **Tutor**, then **+ → Lessons → Calculus**.
-4. Choose **+ → Proactive tutor → Start local prompts**. Write the input to the sigmoid as a sum, then pause for 10–15 seconds.
-5. Tap the lightbulb for a prompt about which input changes. Keep writing to dismiss an unopened prompt. Choose **Try alone** to work without hints.
+1. Open **Library → Connect your AI account → Continue with OpenRouter**. Use an [OpenRouter account with credits](https://openrouter.ai/credits). ChatGPT and Claude subscriptions do not cover this usage.
+2. Review the proposed **$2 spending limit and 30-day expiry** in your browser. Approve only if the settings suit you. Copy the one-time authorization code.
+3. Keep the connection sheet open. Return to Noesis within 10 minutes, paste the code into **Authorization code**, and tap **Connect account**. If it expires, choose **Restart authorization**. Never paste an API key into a note or GitHub issue.
 
-<img src="docs/proactive-tutor.png" width="280" alt="The iPad tutor's Start local prompts control in a calculus lesson">
+The iPad saves the credential in device-only Keychain. Requests go directly to OpenRouter and its model provider (GPT-4.1 mini). Each person uses their own credits.
 
-**Local prompts** use the selected problem, lesson and timing of edits. They work offline without a key. They cannot read or judge handwriting. No ink or messages are sent by this mode. Opening a hint counts as assistance. Use **Stop** to turn off prompts.
+### Try a first hint
 
-## Connect an AI account
+1. Return to the notebook, tap **Follow**, read the sharing notice and choose **Follow my writing**.
+2. Write **2x + 3 = 11** and then **2x = 14**. Lift the Pencil and pause for at least four seconds. A hint might ask which operation undoes the addition. Tap it to discuss, or keep writing to dismiss it.
+3. If no hint appears, check for **Following**, internet access and available credits. Try a new line and pause again. Checks are limited to one per 20 seconds. The tutor may stay quiet even when a check succeeds.
 
-No server setup is needed for OpenRouter. Use an account with available credits. This option uses GPT-4.1 mini through OpenRouter and does not use a ChatGPT or Claude subscription.
+**Privacy and cost** · A check sends the problem, tutor instructions and an image of recent visible writing, which can include nearby notes and typed text. Checks can cost credits even when no hint appears. Tap **Following** to stop. Switching pages or leaving the app also stops automatic checks. Choose **Sharing settings → Stay local** to disable sharing for questions too.
 
-1. In **Notebooks**, tap **Connect your AI account → Continue with OpenRouter**. Review the proposed $2 limit and 30-day expiry. You can change these on OpenRouter.
-2. Approve in your browser, copy the one-time code, return to the same sheet within ten minutes and tap **Connect account** after pasting. The iPad stores the resulting credential in device-only Keychain. Never paste an API key into a notebook.
-3. Open **New notebook → Tutor → + → Lessons → Calculus**. Write a line. Open **+ → Proactive tutor → Review ink sharing**, check **Share visible ink** and choose **Allow this session**.
-4. Tap **Circle work** and select a written step. Choose **Start live ink checks**. Keep chat open and write inside that area. A changed selection can be checked up to once every two minutes. Tap a lightbulb to see a hint. Use **Stop** to end checks.
-
-Each live check can cost credits even if it produces no hint. It sends the current problem, tutoring instructions and selected ink to OpenRouter and its model provider. Ordinary tutor questions can include recent messages, study notes, selected excerpts and, with permission, visible work. Use **Stay local** for offline lessons. The browser library and video creator do not use this account.
-
-**Disconnect tutor** removes the saved credential from this iPad. [Revoke or manage issued keys](https://openrouter.ai/settings/keys) separately, including any replaced keys. See [OpenRouter authorization](https://openrouter.ai/docs/guides/overview/auth/oauth) and [privacy settings](https://openrouter.ai/settings/privacy). Existing [private relay](service/README.md) users can select **Use a private relay instead**.
+Use **Disconnect tutor** to remove the local credential. [Manage or revoke issued keys](https://openrouter.ai/settings/keys) separately. See the [notebook guide](https://github.com/lovefrosty/noesis-tutor/blob/v0.2.0-build.3/docs/Notebook-preview.md) for more controls.
 
 Use the video control in a notebook to work alongside a lesson. You can also import the [six-page practice PDF](web/public/Noesis-Practice.pdf). Export a backup in Library actions before changing projects or devices.
 
